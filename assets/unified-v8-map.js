@@ -12,6 +12,7 @@ const referenceCopy={
  zh:['OSM 参考线路 · 快照时施工中 · 未经工程核实','正在加载 ECRL 参考线路','ECRL 参考线路不可用','参考区段','快照','支线 · OSM 标签'],
  th:['แนวอ้างอิง OSM · ก่อสร้าง ณ วันที่บันทึก · ยังไม่ยืนยันทางวิศวกรรม','กำลังโหลดแนวอ้างอิง ECRL','แนวอ้างอิง ECRL ไม่พร้อมใช้งาน','ช่วงอ้างอิง','วันที่บันทึก','ทางแยก · แท็ก OSM']
 };
+const referenceRetryLabels={ms:'Cuba lagi',en:'Retry',zh:'重试',th:'ลองอีกครั้ง'};
 const catalogueLabels={ms:'Buka dalam katalog aset',en:'Open in asset catalogue',zh:'在资产目录中打开',th:'เปิดในรายการทรัพย์สิน'};
 const core=window.MRS10UnifiedV4Registry, kl=window.MRS10KLRegistry,
  ampang=window.MRS10AmpangR219, ampangGIS=window.MRS10AmpangGISR219,
@@ -574,6 +575,7 @@ async function init(){
  // Preview remains public-only; a separately authenticated RailwayAccess session is
  // required for the Owner map to show canonical approved PL references.
  $('details-toggle').addEventListener('click',()=>{const expanded=$('details-toggle').getAttribute('aria-expanded')!=='true';$('details-toggle').setAttribute('aria-expanded',String(expanded));$('map-details').hidden=!expanded});
+ $('ecrl-reference-retry').addEventListener('click',()=>{if(ecrlAlignmentStatus==='error')void loadReferenceAlignment()});
  $('approximate').addEventListener('change',()=>{closeFocus();installGeometry();applyVisibility();geometryStatus()});
  $('search').addEventListener('input',updateSearch);
  $('search').addEventListener('keydown',handleSearchKeys);
@@ -716,6 +718,12 @@ function geometryStatus(){
  const g=geometrySnapshot(),labels=referenceCopy[state.locale];
  const reference=ecrlAlignmentStatus==='ready'?labels[0]+' ('+ecrlAlignment.geometry.features.length+')':labels[ecrlAlignmentStatus==='error'?2:1];
  $('geometry-status').textContent=tr('physical')+': '+g.official+' official / '+g.osm+' OSM · '+tr('approx')+': '+g.approximate+' · '+tr('unresolved')+' · '+reference;
+ const failed=ecrlAlignmentStatus==='error',retrying=ecrlAlignmentStatus==='retrying';
+ $('ecrl-reference-recovery').hidden=!failed&&!retrying;
+ $('ecrl-reference-recovery-status').textContent=failed||retrying?reference:'';
+ const retry=$('ecrl-reference-retry');
+ retry.disabled=retrying;
+ retry.textContent=referenceRetryLabels[state.locale];
 }
 function setReferenceVisibility(mode){
  const map=state.map;if(!map?.getLayer(ecrlReferenceLine))return;
@@ -724,7 +732,9 @@ function setReferenceVisibility(mode){
  if(map.getLayoutProperty(ecrlReferenceLine,'visibility')!==visibility)map.setLayoutProperty(ecrlReferenceLine,'visibility',visibility);
 }
 async function loadReferenceAlignment(){
- try{ecrlAlignment=await mapCore.loadPublicReferenceAlignment();ecrlAlignmentStatus='ready';updateMapLayer()}
+ const retry=ecrlAlignmentStatus==='error';
+ if(retry){ecrlAlignmentStatus='retrying';geometryStatus()}
+ try{ecrlAlignment=await mapCore.loadPublicReferenceAlignment(retry);ecrlAlignmentStatus='ready';updateMapLayer()}
  catch{ecrlAlignmentStatus='error'}
  geometryStatus();
 }

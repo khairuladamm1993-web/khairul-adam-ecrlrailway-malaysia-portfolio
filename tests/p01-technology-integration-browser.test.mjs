@@ -26,6 +26,7 @@ const compositionOnly=process.env.P01_QA_MAP_COMPOSITION_ONLY==='1';
 const iconsOnly=process.env.P01_QA_ICON_SCALING_ONLY==='1';
 const railDetailOnly=process.env.P01_QA_RAIL_DETAIL_ONLY==='1';
 const ecrlTapOnly=process.env.P01_QA_ECRL_TAP_PRIORITY_ONLY==='1';
+const memberAlignmentRetryOnly=process.env.P01_QA_MEMBER_ALIGNMENT_RETRY_ONLY==='1';
 const privateR57=process.env.P01_QA_PRIVATE_R57_FILE;
 const profiles=[['desktop',1200,900],['ipad',810,1080],['iphone',390,844],['iphone-landscape',844,390]];
 const arcgis=/^https:\/\/[^/]*arcgis\.com\//;
@@ -144,6 +145,39 @@ async function checkAlignmentRetry(page){
   !!window.ecrlTestMap.getLayer('mrs10-v7-ecrl-reference-alignment'));
  assert.equal(attempts,3);
  assert.equal(await retry.isHidden(),true);
+ await page.unroute(url);
+}
+
+async function checkMemberAlignmentRetry(page,device){
+ const url=base+'/data/ecrl-reference-alignment.geojson',layer='mrs10-v8-ecrl-reference-alignment';
+ let attempts=0;
+ await page.route(url,route=>{
+  attempts++;
+  if(attempts===1)return route.fulfill({status:503,body:'Fixture unavailable'});
+  if(attempts===2)return route.fulfill({json:{type:'FeatureCollection',features:[]}});
+  return route.continue();
+ });
+ assert.equal((await page.goto(base+'/unified-map-v8.html')).status(),200);
+ const retry=page.getByRole('button',{name:'Cuba lagi'});
+ const notice=page.locator('#ecrl-reference-recovery');
+ await page.waitForFunction(()=>window.ecrlTestMap?.isStyleLoaded()&&
+  window.ecrlTestMap.getLayer('mrs10-v8-geometry'));
+ for(let expected=1;expected<=2;expected++){
+  await retry.waitFor({timeout:5000});
+  assert.equal(attempts,expected);
+  assert.match(await notice.innerText(),/Jajaran rujukan ECRL tidak tersedia/);
+  assert.equal(await page.locator('#details-toggle').getAttribute('aria-expanded'),'false');
+  assert.equal(await page.evaluate(id=>!!window.ecrlTestMap.getLayer(id),layer),false);
+  if(device==='desktop')await retry.click();else await retry.tap();
+ }
+ await page.waitForFunction(async id=>{
+  const map=window.ecrlTestMap,source=map.getSource(id);
+  return !!source&&map.getLayoutProperty(id,'visibility')==='visible'&&
+   (await source.getData()).features.length===453;
+ },layer);
+ assert.equal(attempts,3);
+ await retry.waitFor({state:'hidden'});
+ assert.equal(await notice.isHidden(),true);
  await page.unroute(url);
 }
 
@@ -1199,11 +1233,12 @@ async function checkUnavailableRenderer(browser){
 for(const [engine,driver] of [['chromium',chromium],['webkit',webkit]]){
  const browser=await driver.launch({headless:true,args:engine==='chromium'?['--use-gl=angle','--use-angle=swiftshader','--enable-webgl']:[]});
  try{
-  if(!batchOnly&&!sharedOnly&&!hierarchyOnly&&!compositionOnly&&!iconsOnly&&!privateR57&&!railDetailOnly&&!ecrlTapOnly&&engine==='chromium')await checkUnavailableRenderer(browser);
+  if(!batchOnly&&!sharedOnly&&!hierarchyOnly&&!compositionOnly&&!iconsOnly&&!privateR57&&!railDetailOnly&&!ecrlTapOnly&&!memberAlignmentRetryOnly&&engine==='chromium')await checkUnavailableRenderer(browser);
   for(const [device,originalWidth,height] of profiles){
    const width=(privateR57||railDetailOnly||ecrlTapOnly)&&device==='ipad'?700:originalWidth;
    if((batchOnly||sharedOnly||hierarchyOnly)&&!["desktop","iphone"].includes(device))continue;
    if((railDetailOnly||ecrlTapOnly)&&device==='iphone-landscape')continue;
+   if(memberAlignmentRetryOnly&&!['desktop','iphone'].includes(device))continue;
    const page=await browser.newPage({viewport:{width,height},hasTouch:device!=='desktop',isMobile:device!=='desktop'});
    // Run the local smoke test with the application's opt-out for external analytics.
    await page.addInitScript(()=>Object.defineProperty(navigator,'globalPrivacyControl',{value:true}));
@@ -1226,6 +1261,13 @@ for(const [engine,driver] of [['chromium',chromium],['webkit',webkit]]){
    await page.route('https://tiles.openfreemap.org/styles/**', r=>r.fulfill({json:{version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':'#dce6e4'}}]},headers:{'access-control-allow-origin':'*'}}));
    await page.route(arcgis,emptyGis);
    try{
+    if(memberAlignmentRetryOnly){
+     await checkMemberAlignmentRetry(page,device);
+     assert.deepEqual(errors,[]);
+     assert.deepEqual(localFailures,['/data/ecrl-reference-alignment.geojson']);
+     rows.push({engine,device,status:'PASS',memberAlignmentRetry:true,referenceSegments:453});
+     continue;
+    }
     if(ecrlTapOnly){
      await checkEcrlTapPriority(page,engine,device);
      assert.deepEqual(errors,[]);
@@ -1275,6 +1317,7 @@ for(const [engine,driver] of [['chromium',chromium],['webkit',webkit]]){
      if(device==='desktop'){
       await checkSharedIdentity(page);
       await checkAlignmentRetry(page);
+      await checkMemberAlignmentRetry(page,device);
       await checkAssetIdentityRetry(page);
       await checkCatalogueRetry(page);
       await checkCatalogueMapHandoff(page);
@@ -1292,7 +1335,8 @@ for(const [engine,driver] of [['chromium',chromium],['webkit',webkit]]){
      assert.ok(localFailures.every(path=>path==='/data/ecrl-public-identity-v1.json'||
       device==='desktop'&&path==='/data/ecrl-reference-alignment.geojson'));
      rows.push({engine,device,status:'PASS',mapComposition:true,memberReferenceParity:true,physicalLayersUnchanged:true,
-      plReferenceCards:4,plReferenceMarkers:0,alignmentRetry:device==='desktop',iconZoomTiers:5,touch:device!=='desktop'});
+      plReferenceCards:4,plReferenceMarkers:0,alignmentRetry:device==='desktop',
+      memberAlignmentRetry:device==='desktop',iconZoomTiers:5,touch:device!=='desktop'});
      continue;
     }
     if(hierarchyOnly){
