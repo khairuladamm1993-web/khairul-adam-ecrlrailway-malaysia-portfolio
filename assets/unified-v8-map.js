@@ -748,6 +748,7 @@ function showReferenceAlignmentAt(e){
  source.href='https://www.openstreetmap.org/way/'+feature.properties.osmWayId;source.target='_blank';source.rel='noopener noreferrer';host.append(source);
  const details=el('details','reference-provenance');details.append(el('summary',null,segmentLabel),el('p',null,id));host.append(details);
  mountPopup(host,e.lngLat);
+ return true;
 }
 function installGeometry(){
  const map=state.map;if(!map?.isStyleLoaded()||!physical)return;
@@ -807,7 +808,10 @@ function showTrackAt(e){
   const lines=candidate.geometry?.type==='LineString'?[candidate.geometry.coordinates]:candidate.geometry?.type==='MultiLineString'?candidate.geometry.coordinates:[];
   for(const line of lines)for(let i=1;i<line.length;i++){const d=distance(e.point,state.map.project(line[i-1]),state.map.project(line[i]));if(d<best){best=d;s=candidate}}
  }
- if(!s)return false;cameraIntent++;pendingRouteFocus=null;state.zoomDone=true;
+ if(!s)return false;
+ // A unique rendered ECRL reference takes priority over an opt-in approximation.
+ if(s.geometryVerification==='SECONDARY_APPROXIMATE'&&showReferenceAlignmentAt(e))return true;
+ cameraIntent++;pendingRouteFocus=null;state.zoomDone=true;
  if(state.lastTap)state.lastTap.segmentId=s.segmentId;
  const segmentIds=window.MRS10V81Focus.component(physical,s.segmentId);
  const routeIds=openmr.routesForSegment(s);

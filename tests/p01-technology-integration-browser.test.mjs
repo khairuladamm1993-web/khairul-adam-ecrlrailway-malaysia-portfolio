@@ -25,6 +25,7 @@ const hierarchyOnly=process.env.P01_QA_RAILWAY_HIERARCHY_ONLY==='1';
 const compositionOnly=process.env.P01_QA_MAP_COMPOSITION_ONLY==='1';
 const iconsOnly=process.env.P01_QA_ICON_SCALING_ONLY==='1';
 const railDetailOnly=process.env.P01_QA_RAIL_DETAIL_ONLY==='1';
+const ecrlTapOnly=process.env.P01_QA_ECRL_TAP_PRIORITY_ONLY==='1';
 const privateR57=process.env.P01_QA_PRIVATE_R57_FILE;
 const profiles=[['desktop',1200,900],['ipad',810,1080],['iphone',390,844],['iphone-landscape',844,390]];
 const arcgis=/^https:\/\/[^/]*arcgis\.com\//;
@@ -910,6 +911,57 @@ async function checkRailDetail(page,engine,device){
  await page.waitForFunction(async ({source,count})=>(await window.ecrlTestMap.getSource(source).getData()).features.length===count,{source,count:physical.count});
 }
 
+async function checkEcrlTapPriority(page,engine,device){
+ const referenceLayer='mrs10-v8-ecrl-reference-alignment',trackLayer='mrs10-v8-geometry';
+ const fixtureId='QA-APPROXIMATE-OVERLAP';
+ const reference=await (await page.request.get(base+'/data/ecrl-reference-alignment.geojson')).json();
+ let edge;
+ for(const feature of reference.features){
+  const coordinates=feature.geometry.coordinates;
+  for(let i=1;i<coordinates.length;i++){
+   const [a,b]=coordinates.slice(i-1,i+1),length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+   if(!edge||length>edge.length)edge={feature,length,center:[(a[0]+b[0])/2,(a[1]+b[1])/2]};
+  }
+ }
+ // Create a coincident test line from public reference data in the browser only.
+ await page.route(base+'/data/unified-v8/physical-network.json',async route=>{
+  const response=await route.fetch(),network=await response.json();
+  const approximate=network.segments.find(s=>s.geometryVerification==='SECONDARY_APPROXIMATE');
+  network.segments.push({...approximate,segmentId:fixtureId,routeIds:[],geometry:edge.feature.geometry});
+  await route.fulfill({response,json:network});
+ });
+ assert.equal((await page.goto(base+'/unified-map-v8.html')).status(),200);
+ await page.waitForFunction(({referenceLayer,trackLayer})=>{
+  const map=window.ecrlTestMap,diagnostics=window.MRS10V8Diagnostics?.snapshot();
+  return diagnostics?.stage==='DONE'&&map?.isStyleLoaded()&&map.getLayer(referenceLayer)&&map.getLayer(trackLayer);
+ },{referenceLayer,trackLayer});
+ await page.locator('#details-toggle').click();
+ await page.locator('#approximate').check();
+ await page.locator('#map').scrollIntoViewIfNeeded();
+ await page.evaluate(center=>window.ecrlTestMap.jumpTo({center,zoom:15}),edge.center);
+ const hit={center:edge.center,referenceLayer,trackLayer,fixtureId};
+ await page.waitForFunction(async ({center,referenceLayer,trackLayer,fixtureId})=>{
+  const map=window.ecrlTestMap,{x,y}=map.project(center);
+  const box=[[x-5,y-5],[x+5,y+5]];
+  return map.areTilesLoaded()&&
+   new Set(map.queryRenderedFeatures(box,{layers:[referenceLayer]}).map(f=>f.properties.segmentId)).size===1&&
+   map.getFilter(trackLayer)[2][1].includes(fixtureId)&&
+   (await map.getSource('mrs10-v8-physical').getData()).features.some(f=>f.properties.segmentId===fixtureId);
+ },hit,{timeout:12000});
+ const position=await page.evaluate(center=>{
+  const {x,y}=window.ecrlTestMap.project(center);return {x,y};
+ },edge.center);
+ const canvas=page.locator('#map canvas');
+ if(device==='desktop')await canvas.click({position});else await canvas.tap({position});
+ const popup=page.locator('.maplibregl-popup');
+ await popup.waitFor({state:'visible',timeout:6000});
+ await page.locator('#map').screenshot({path:out+'/'+engine+'-'+device+'-ecrl-overlap-popup.png'});
+ const provenance=popup.locator('[data-ecrl-reference-segment]');
+ assert.equal(await provenance.count(),1,'Rendered ECRL reference must win over approximation. Popup: '+await popup.innerText());
+ assert.match(await provenance.locator('a').getAttribute('href'),new RegExp('/way/'+edge.feature.properties.osmWayId+'$'));
+ assert.match(await provenance.locator('.reference-qualification').innerText(),/belum disahkan secara kejuruteraan/);
+}
+
 async function checkIconZoomTiers(page,engine,device,member){
  const mapSource=member?'mrs10-v8-ecrl-infra':'mrs10-v7-ecrl-localities';
  const panel=page.locator('#ecrl-schematic');
@@ -1147,11 +1199,11 @@ async function checkUnavailableRenderer(browser){
 for(const [engine,driver] of [['chromium',chromium],['webkit',webkit]]){
  const browser=await driver.launch({headless:true,args:engine==='chromium'?['--use-gl=angle','--use-angle=swiftshader','--enable-webgl']:[]});
  try{
-  if(!batchOnly&&!sharedOnly&&!hierarchyOnly&&!compositionOnly&&!iconsOnly&&!privateR57&&!railDetailOnly&&engine==='chromium')await checkUnavailableRenderer(browser);
+  if(!batchOnly&&!sharedOnly&&!hierarchyOnly&&!compositionOnly&&!iconsOnly&&!privateR57&&!railDetailOnly&&!ecrlTapOnly&&engine==='chromium')await checkUnavailableRenderer(browser);
   for(const [device,originalWidth,height] of profiles){
-   const width=(privateR57||railDetailOnly)&&device==='ipad'?700:originalWidth;
+   const width=(privateR57||railDetailOnly||ecrlTapOnly)&&device==='ipad'?700:originalWidth;
    if((batchOnly||sharedOnly||hierarchyOnly)&&!["desktop","iphone"].includes(device))continue;
-   if(railDetailOnly&&device==='iphone-landscape')continue;
+   if((railDetailOnly||ecrlTapOnly)&&device==='iphone-landscape')continue;
    const page=await browser.newPage({viewport:{width,height},hasTouch:device!=='desktop',isMobile:device!=='desktop'});
    // Run the local smoke test with the application's opt-out for external analytics.
    await page.addInitScript(()=>Object.defineProperty(navigator,'globalPrivacyControl',{value:true}));
@@ -1174,6 +1226,13 @@ for(const [engine,driver] of [['chromium',chromium],['webkit',webkit]]){
    await page.route('https://tiles.openfreemap.org/styles/**', r=>r.fulfill({json:{version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':'#dce6e4'}}]},headers:{'access-control-allow-origin':'*'}}));
    await page.route(arcgis,emptyGis);
    try{
+    if(ecrlTapOnly){
+     await checkEcrlTapPriority(page,engine,device);
+     assert.deepEqual(errors,[]);
+     assert.deepEqual(localFailures,[]);
+     rows.push({engine,device,status:'PASS',ecrlReferencePriority:true,approximateOverlapFixture:true});
+     continue;
+    }
     if(railDetailOnly){
      await checkRailDetail(page,engine,device);
      assert.deepEqual(errors,[]);
