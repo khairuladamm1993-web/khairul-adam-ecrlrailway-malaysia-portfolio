@@ -442,8 +442,7 @@ function installGeographicContext(map){
   // Same source taxonomy as R211. Basemap rail is context without an ECRL designation.
   map.addLayer({id:railContext,type:'line',source:transportation.source,'source-layer':'transportation',minzoom:8,
    filter:['all',['==',['get','class'],'rail'],['in',['get','subclass'],['literal',['rail','narrow_gauge']]]],
-   paint:{'line-color':state.theme==='dark'?'#87c6d6':'#527d8b','line-opacity':0.62,
-    'line-width':['interpolate',['linear'],['zoom'],8,0.7,14,1.45,18,2.4]}},
+   paint:window.MRS10P01MapCore.railwayContextPaint(state.theme)},
    style.layers.find(layer=>layer.type==='symbol')?.id);
  }
  if(state.referenceAlignment?.features.length){

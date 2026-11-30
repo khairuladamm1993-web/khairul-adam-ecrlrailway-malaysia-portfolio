@@ -24,6 +24,7 @@ const sharedOnly=process.env.P01_QA_SHARED_CORE_ONLY==='1';
 const hierarchyOnly=process.env.P01_QA_RAILWAY_HIERARCHY_ONLY==='1';
 const compositionOnly=process.env.P01_QA_MAP_COMPOSITION_ONLY==='1';
 const iconsOnly=process.env.P01_QA_ICON_SCALING_ONLY==='1';
+const railDetailOnly=process.env.P01_QA_RAIL_DETAIL_ONLY==='1';
 const privateR57=process.env.P01_QA_PRIVATE_R57_FILE;
 const profiles=[['desktop',1200,900],['ipad',810,1080],['iphone',390,844],['iphone-landscape',844,390]];
 const arcgis=/^https:\/\/[^/]*arcgis\.com\//;
@@ -828,6 +829,87 @@ async function checkOwnerRecovery(page,device){
  assert.equal(await dock.isHidden(),true);
 }
 
+async function checkRailDetail(page,engine,device){
+ const img=(name)=>page.locator('#map').screenshot({path:out+'/'+engine+'-'+device+'-'+name+'.png'});
+ const alignment='mrs10-v7-ecrl-reference-alignment';
+ const context='mrs10-v7-rail-context';
+ await page.route(base+'/rail-detail-tiles/**',route=>route.fulfill({status:204}));
+ await page.route('https://tiles.openfreemap.org/styles/**',route=>route.fulfill({json:{
+  version:8,sources:{transport:{type:'vector',tiles:[base+'/rail-detail-tiles/{z}/{x}/{y}.pbf']}},
+  layers:[{id:'bg',type:'background',paint:{'background-color':'#dce6e4'}},
+   {id:'fixture-transport',type:'line',source:'transport','source-layer':'transportation'}]
+ },headers:{'access-control-allow-origin':'*'}}));
+ assert.equal((await page.goto(base+'/unified-map-v7.html')).status(),200);
+ await page.waitForFunction(({alignment,context})=>window.ecrlTestMap?.getLayer(alignment)&&
+  window.ecrlTestMap.getLayer(context)&&window.ecrlTestMap.isStyleLoaded(),{alignment,context});
+ assert.deepEqual(await page.evaluate(id=>window.ecrlTestMap.getPaintProperty(id,'line-width'),context),
+  ['interpolate',['linear'],['zoom'],8,0.7,11,0.95,13,1.3,15,1.7,17,2.1,18,2.4]);
+ const reference=await page.evaluate(async id=>{
+  const map=window.ecrlTestMap,{features}=await map.getSource(id).getData();
+  const edge=features.find(f=>f.properties.structure==='bridge');
+  const coords=edge.geometry.coordinates;
+  return {count:features.length,center:coords[Math.floor(coords.length/2)],
+   dash:map.getPaintProperty(id,'line-dasharray')};
+ },alignment);
+ assert.equal(reference.count,453);
+ assert.deepEqual(reference.dash,[2.4,1.5]);
+ for(const zoom of [8,13,17]){
+  await page.evaluate(({center,zoom})=>window.ecrlTestMap.jumpTo({center,zoom}),{center:reference.center,zoom});
+  await page.waitForFunction(id=>window.ecrlTestMap.areTilesLoaded()&&window.ecrlTestMap.queryRenderedFeatures({layers:[id]}).length>0,alignment);
+  await img('v7-ecrl-z'+zoom);
+ }
+ const layer='mrs10-v8-geometry',source='mrs10-v8-physical';
+ assert.equal((await page.goto(base+'/unified-map-v8.html')).status(),200);
+ await page.waitForFunction(id=>window.ecrlTestMap?.getLayer(id)&&window.ecrlTestMap.isStyleLoaded(),layer);
+ const physical=await page.evaluate(async ({layer,source})=>{
+  const map=window.ecrlTestMap,{features}=await map.getSource(source).getData();
+  return {count:features.length,approximate:features.filter(f=>f.properties.geometryVerification==='SECONDARY_APPROXIMATE').length,
+   width:map.getPaintProperty(layer,'line-width'),
+   opacity:map.getPaintProperty(layer,'line-opacity'),
+   dash:map.getPaintProperty(layer,'line-dasharray'),
+   separate:map.getLayer('mrs10-v8-ecrl-reference-alignment')?.source!==source};
+ },{layer,source});
+ assert.ok(physical.count>0);
+ assert.equal(physical.approximate,0);
+ assert.equal(physical.separate,true);
+ const approximate=['==',['get','geometryVerification'],'SECONDARY_APPROXIMATE'];
+ const w=(matched,secondary)=>['case',approximate,secondary,matched];
+ assert.deepEqual(physical.width,['interpolate',['linear'],['zoom'],8,w(1.4,0.9),11,w(2,1.1),13,w(2.8,1.4),15,w(3.4,1.7),17,w(4,2)]);
+ assert.deepEqual(physical.opacity,['case',approximate,0.55,0.85]);
+ assert.deepEqual(physical.dash.slice(0,3),['case',approximate,['literal',[1,2]]]);
+ const {center,segmentId}=await page.evaluate(async id=>{
+  const {features}=await window.ecrlTestMap.getSource(id).getData();
+  const edge=features.find(f=>!f.properties.routeIds.length&&f.properties.osmTags?.service==='crossover');
+  const [a,b]=edge.geometry.coordinates;
+  return {center:[(a[0]+b[0])/2,(a[1]+b[1])/2],segmentId:edge.properties.segmentId};
+ },source);
+ await page.locator('#map').scrollIntoViewIfNeeded();
+ for(const zoom of [8,11,13,15,17]){
+  await page.evaluate(({center,zoom})=>window.ecrlTestMap.jumpTo({center,zoom}),{center,zoom});
+  await page.waitForFunction(id=>window.ecrlTestMap.areTilesLoaded()&&window.ecrlTestMap.queryRenderedFeatures({layers:[id]}).length>0,layer);
+  await img('v8-source-detail-z'+zoom);
+ }
+ const point=await page.evaluate(center=>{const {x,y}=window.ecrlTestMap.project(center);return {x,y}},center);
+ const canvas=page.locator('#map canvas');
+ if(device==='desktop')await canvas.click({position:point});else await canvas.tap({position:point});
+ const popup=page.locator('.maplibregl-popup');
+ await popup.waitFor();
+ assert.ok((await popup.innerText()).includes(segmentId),'tap must select the targeted source segment');
+ const badge=page.locator('.p01-v8-map-badge');
+ assert.equal(await badge.isHidden(),true);
+ const provenance=popup.locator('details').first();
+ await provenance.locator('summary').click();
+ assert.match(await provenance.innerText(),/OSM_TOPOLOGY_MATCHED/);
+ await page.locator('.maplibregl-popup-close-button').click();
+ await badge.waitFor({state:'visible'});
+ await page.locator('#details-toggle').click();
+ await page.locator('#approximate').check();
+ await page.waitForFunction(async id=>(await window.ecrlTestMap.getSource(id).getData()).features
+  .filter(f=>f.properties.geometryVerification==='SECONDARY_APPROXIMATE').length===13,source);
+ await page.locator('#approximate').uncheck();
+ await page.waitForFunction(async ({source,count})=>(await window.ecrlTestMap.getSource(source).getData()).features.length===count,{source,count:physical.count});
+}
+
 async function checkIconZoomTiers(page,engine,device,member){
  const mapSource=member?'mrs10-v8-ecrl-infra':'mrs10-v7-ecrl-localities';
  const panel=page.locator('#ecrl-schematic');
@@ -1065,10 +1147,11 @@ async function checkUnavailableRenderer(browser){
 for(const [engine,driver] of [['chromium',chromium],['webkit',webkit]]){
  const browser=await driver.launch({headless:true,args:engine==='chromium'?['--use-gl=angle','--use-angle=swiftshader','--enable-webgl']:[]});
  try{
-  if(!batchOnly&&!sharedOnly&&!hierarchyOnly&&!compositionOnly&&!iconsOnly&&!privateR57&&engine==='chromium')await checkUnavailableRenderer(browser);
+  if(!batchOnly&&!sharedOnly&&!hierarchyOnly&&!compositionOnly&&!iconsOnly&&!privateR57&&!railDetailOnly&&engine==='chromium')await checkUnavailableRenderer(browser);
   for(const [device,originalWidth,height] of profiles){
-   const width=privateR57&&device==='ipad'?700:originalWidth;
+   const width=(privateR57||railDetailOnly)&&device==='ipad'?700:originalWidth;
    if((batchOnly||sharedOnly||hierarchyOnly)&&!["desktop","iphone"].includes(device))continue;
+   if(railDetailOnly&&device==='iphone-landscape')continue;
    const page=await browser.newPage({viewport:{width,height},hasTouch:device!=='desktop',isMobile:device!=='desktop'});
    // Run the local smoke test with the application's opt-out for external analytics.
    await page.addInitScript(()=>Object.defineProperty(navigator,'globalPrivacyControl',{value:true}));
@@ -1091,6 +1174,13 @@ for(const [engine,driver] of [['chromium',chromium],['webkit',webkit]]){
    await page.route('https://tiles.openfreemap.org/styles/**', r=>r.fulfill({json:{version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':'#dce6e4'}}]},headers:{'access-control-allow-origin':'*'}}));
    await page.route(arcgis,emptyGis);
    try{
+    if(railDetailOnly){
+     await checkRailDetail(page,engine,device);
+     assert.deepEqual(errors,[]);
+     assert.deepEqual(localFailures,[]);
+     rows.push({engine,device,status:'PASS',railDetail:true,ecrlReferences:453,zoomStops:5,approximateOptIn:true});
+     continue;
+    }
     if(privateR57){
      await checkOwnerRecovery(page,device);
      assert.deepEqual(errors,[]);

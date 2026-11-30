@@ -165,6 +165,19 @@
  function referenceAlignmentVisible(category,mode='NORMAL',enabled=true){
   return enabled&&((mode==='NORMAL'&&['MRS10','Malaysia','All','ECRL'].includes(category))||mode==='INFRASTRUCTURE_FOCUS');
  }
+ function railwayContextPaint(theme='light'){
+  return {'line-color':theme==='dark'?'#87c6d6':'#527d8b','line-opacity':0.62,
+   'line-width':['interpolate',['linear'],['zoom'],8,0.7,11,0.95,13,1.3,15,1.7,17,2.1,18,2.4]};
+ }
+ function physicalRailwayPaint(){
+  const approximate=['==',['get','geometryVerification'],'SECONDARY_APPROXIMATE'];
+  const planned=['in',['get','operationalStatus'],['literal',['UNDER_CONSTRUCTION','PLANNED']]];
+  const width=(matched,secondary)=>['case',approximate,secondary,matched];
+  return {'line-color':['get','color'],'line-opacity':['case',approximate,0.55,0.85],
+   'line-width':['interpolate',['linear'],['zoom'],8,width(1.4,0.9),11,width(2,1.1),13,width(2.8,1.4),
+    15,width(3.4,1.7),17,width(4,2)],
+   'line-dasharray':['case',approximate,['literal',[1,2]],planned,['literal',[2,2]],['literal',[1,0]]]};
+ }
  const iconZoomStops=Object.freeze([6,9,13,16]);
  const iconSizes=Object.freeze({
   STN:Object.freeze([8,16,24,34,34]),
@@ -196,7 +209,7 @@
   const canvas=stationType2Canvas(pixelSize);
   map.addImage(id,canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height),{pixelRatio:2});
  }
- const api=Object.freeze({routes,sectionDGauges,readAssetId,assetHref,createEcrlContext,publicAssetIdentity,publicStationReferences,publicPassingLoopReferences,isPassingLoopPlacementHeld,stationType2Canvas,installStationType2,iconPixels,iconScale,facilityMinZoom,findPublicAssets,loadPublicAssetIdentity,publicReferenceAlignment,loadPublicReferenceAlignment,referenceAlignmentSpec,installReferenceAlignment,referenceAlignmentVisible});
+ const api=Object.freeze({routes,sectionDGauges,readAssetId,assetHref,createEcrlContext,publicAssetIdentity,publicStationReferences,publicPassingLoopReferences,isPassingLoopPlacementHeld,stationType2Canvas,installStationType2,iconPixels,iconScale,facilityMinZoom,findPublicAssets,loadPublicAssetIdentity,publicReferenceAlignment,loadPublicReferenceAlignment,referenceAlignmentSpec,installReferenceAlignment,referenceAlignmentVisible,railwayContextPaint,physicalRailwayPaint});
  if(typeof module==='object')module.exports=api;
  if(root)root.MRS10P01MapCore=api;
 })(typeof window==='undefined'?null:window);

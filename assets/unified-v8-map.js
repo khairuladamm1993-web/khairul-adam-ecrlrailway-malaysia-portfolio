@@ -754,7 +754,9 @@ function installGeometry(){
  const colors=Object.fromEntries(state.manifest.map(r=>[r.id,r.color]));
  const data=window.MRS10V8Geometry.features(physical,colors,$('approximate').checked);
  if(map.getSource('mrs10-v8-physical'))map.getSource('mrs10-v8-physical').setData(data);else map.addSource('mrs10-v8-physical',{type:'geojson',data});
- if(!map.getLayer('mrs10-v8-geometry'))map.addLayer({id:'mrs10-v8-geometry',type:'line',source:'mrs10-v8-physical',paint:{'line-color':['get','color'],'line-width':4,'line-dasharray':['case',['in',['get','operationalStatus'],['literal',['UNDER_CONSTRUCTION','PLANNED']]],[ 'literal',[2,2]],['literal',[1,0]]],'line-opacity':0.85}},state.manifest.map(r=>layerId(r.id)).find(id=>map.getLayer(id)));
+ if(!map.getLayer('mrs10-v8-geometry'))map.addLayer({
+  id:'mrs10-v8-geometry',type:'line',source:'mrs10-v8-physical',paint:mapCore.physicalRailwayPaint()
+ },state.manifest.map(r=>layerId(r.id)).find(id=>map.getLayer(id)));
 }
 function applyGeometryVisibility(){
  if(!state.map?.getLayer('mrs10-v8-geometry'))return;
