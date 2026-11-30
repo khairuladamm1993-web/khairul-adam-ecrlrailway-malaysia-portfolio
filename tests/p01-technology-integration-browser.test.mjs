@@ -774,9 +774,12 @@ async function checkMemberC2Type2(page,engine,device){
   const popup=page.locator('.maplibregl-popup [data-ecrl-asset="'+id+'"]');
   await popup.waitFor({state:'visible'});
   assert.match(await popup.innerText(),/EIA 2017.*bukan lokasi stesen terkini/i);
+  const gatewayReturn=page.locator('#ecrl-gateway-return');
+  assert.equal(await gatewayReturn.getAttribute('href'),'gateway.html?asset='+id+'#map');
   if(id==='ecrl-stn-18')await page.locator('.mapbox').screenshot({path:out+'/'+engine+'-'+device+'-member-c2-type2.png'});
   await page.locator('.maplibregl-popup-close-button').click();
   await popup.waitFor({state:'hidden'});
+  assert.equal(await gatewayReturn.getAttribute('href'),'gateway.html#map');
  }
 }
 

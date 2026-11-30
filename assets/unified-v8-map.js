@@ -104,7 +104,7 @@ function mountPopup(host,position){
  $('ecrl-no-point').hidden=true;
  const old=state.popup;state.popup=null;old?.remove();
  const popup=new maplibregl.Popup({offset:15,maxWidth:'330px',closeOnClick:false,focusAfterOpen:false}).setLngLat(position).setDOMContent(host);
- state.popup=popup;popup.on('close',()=>{if(state.popup===popup){cameraIntent++;pendingRouteFocus=null;state.popup=null;focus.exit()}});popup.addTo(state.map);const popupNode=popup.getElement();
+ state.popup=popup;popup.on('close',()=>{if(state.popup===popup){state.popup=null;closeFocus()}});popup.addTo(state.map);const popupNode=popup.getElement();
   // On WebKit a popup control click can otherwise bubble to the map after
   // MapLibre removes the popup, reopening an underlying station/track focus.
   // Keep button handlers working while isolating popup interactions from map taps.
