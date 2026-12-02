@@ -122,16 +122,21 @@
    const existing=document.querySelector('script[data-railway-leaflet]');
    if(existing){existing.addEventListener('load',()=>resolve(window.L),{once:true});existing.addEventListener('error',reject,{once:true});return;}
    const script=document.createElement('script');script.src=LEAFLET_JS;script.integrity=LEAFLET_JS_SRI;script.crossOrigin='anonymous';script.async=true;script.dataset.railwayLeaflet='1';
-   script.addEventListener('load',()=>window.L?resolve(window.L):reject(new Error('Leaflet unavailable')),{once:true});
-   script.addEventListener('error',()=>reject(new Error('Map library could not be loaded.')),{once:true});
+   const fail=message=>{script.remove();reject(new Error(message));};
+   script.addEventListener('load',()=>window.L?resolve(window.L):fail('Leaflet unavailable'),{once:true});
+   script.addEventListener('error',()=>fail('Map library could not be loaded.'),{once:true});
    document.head.append(script);
+  }).catch(error=>{
+   loadPromise=null;
+   throw error;
   });
   return loadPromise;
  }
 
  async function mount(host){
+  if(!A?.canReadMemberContent||!host?.isConnected)return;
   unmount();
-  if(!host)return;
+  host.dataset.mapReady='loading';
   const controller=new AbortController(),signal=controller.signal;
   const state={host,controller,map:null,leaflet:null,markers:new Map(),chainageMarker:null,selected:null,filter:'All',query:'',chainageMode:false,ownerLoaded:false,layers:{...MAP_LAYERS}};
   instance=state;
@@ -300,6 +305,7 @@
    renderDetail(r);renderResults();if(mappable(r))focusStored(r);loadOwnerTools();
   }
   function syncMarkers(){
+   if(!state.map||!state.leaflet)return;
    const records=visible(),allowed=new Set(records.filter(mappable).map(r=>r.id));
    for(const [id,m] of state.markers){if(!allowed.has(id)){m.remove();state.markers.delete(id);}}
    for(const r of records){
@@ -461,8 +467,9 @@
 
   try{
    await ensureMemberData();
+   if(instance!==state||!host.isConnected||!A.canReadMemberContent)return;
    state.leaflet=await loadLeaflet();
-   if(instance!==state||!host.isConnected)return;
+   if(instance!==state||!host.isConnected||!A.canReadMemberContent)return;
    state.map=state.leaflet.map(host.querySelector('[data-map-canvas]'),{zoomControl:true,attributionControl:true,preferCanvas:true,minZoom:5,maxZoom:18});
    const basePane=state.map.createPane?.('railwayBase');
    if(basePane){basePane.style.zIndex='200';basePane.classList.add('railway-basemap-pane');}
@@ -487,7 +494,16 @@
    if(A.canAdmin)loadOwnerTools();
    setTimeout(()=>{if(instance===state)state.map.invalidateSize(false);},0);
   }catch(error){
-   if(instance===state){host.dataset.mapReady='error';host.querySelector('[data-map-canvas]').innerHTML='<div class="map-error"><strong>Map unavailable</strong><span>'+esc(error.message||error)+'</span></div>';renderResults();}
+   if(instance!==state||!host.isConnected||!A.canReadMemberContent)return;
+   host.dataset.mapReady='error';
+   const canvas=host.querySelector('[data-map-canvas]');
+   const label={ms:'Cuba lagi',en:'Retry',zh:'重试',th:'ลองอีกครั้ง'}[R?.language]||'Retry';
+   canvas.innerHTML='<div class="map-error" role="alert"><strong>Map unavailable</strong><span>'+esc(error.message||error)+'</span><button type="button" class="secondary" data-legacy-leaflet-retry>'+label+'</button></div>';
+   canvas.querySelector('[data-legacy-leaflet-retry]').addEventListener('click',()=>{
+    if(instance!==state||!host.isConnected||!A.canReadMemberContent)return;
+    void mount(host);
+   },{once:true,signal});
+   renderResults();
   }
  }
  function unmount(){

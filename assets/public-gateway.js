@@ -39,6 +39,8 @@
  // V7 and V8 are existing source-backed public-safe standalone maps.
  // The live Member role gates gateway presentation; the raw maps do not contain protected Member data.
  const renderRailwayStage=()=>{
+  // Abort listeners and exit fullscreen before replacing a role's map host.
+  window.RailwayMap?.unmount();
   const member=Boolean(window.RailwayAccess?.canReadMemberContent);
   const locale=['ms','en','zh','th'].includes(R.language)?R.language:'ms';
   const labels={
@@ -64,23 +66,24 @@
    host.hidden=false;
    host.innerHTML='<article class="learning-card"><p>Loading reference map…</p></article>';
    open.disabled=true;
-   void mountMap();
+   void mountMap(host);
   },{once:true});
  };
- const mountMap=()=>{
-  // The member session may end while lazy scripts are loading. Never mount a stale reference.
+ const mountMap=(host)=>{
+  // A late script result belongs only to the host that requested it.
   if(!window.RailwayAccess?.canReadMemberContent)return Promise.resolve();
+  const isCurrent=()=>window.RailwayAccess?.canReadMemberContent&&host.isConnected&&box.contains(host)&&!host.hidden;
   return ensureMap().then(m=>{
-   const host=document.querySelector('#railway-map-mount');
-   if(!window.RailwayAccess?.canReadMemberContent||!host||host.hidden)return;
+   if(!isCurrent())return;
    return m.mount(host);
   }).catch(error=>{
-  const host=document.querySelector('#railway-map-mount');if(!host)return;
-  host.innerHTML='<article class="learning-card" role="alert"><h2>Peta belum tersedia</h2><p>Komponen peta gagal dimuatkan. Sila cuba semula.</p><button type="button" class="secondary" data-map-retry>CUBA SEMULA</button><details><summary>Butiran teknikal</summary><p>'+R.escape(error.message||error)+'</p></details></article>';
-  host.querySelector('[data-map-retry]')?.addEventListener('click',()=>{
-   host.innerHTML='<article class="learning-card"><p>Memuatkan peta…</p></article>';
-   void mountMap();
-  },{once:true});
+   if(!isCurrent())return;
+   host.innerHTML='<article class="learning-card" role="alert"><h2>Peta belum tersedia</h2><p>Komponen peta gagal dimuatkan. Sila cuba semula.</p><button type="button" class="secondary" data-map-retry>CUBA SEMULA</button><details><summary>Butiran teknikal</summary><p>'+R.escape(error.message||error)+'</p></details></article>';
+   host.querySelector('[data-map-retry]')?.addEventListener('click',()=>{
+    if(!isCurrent())return;
+    host.innerHTML='<article class="learning-card"><p>Memuatkan peta…</p></article>';
+    void mountMap(host);
+   },{once:true});
   });
  };
  function renderDetail(){

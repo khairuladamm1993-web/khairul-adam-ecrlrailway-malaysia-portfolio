@@ -49,7 +49,7 @@ test('Authenticated first render shows V8 without a public intermediate frame',(
 test('Lazy legacy map mount refuses stale member sessions and detached hosts',()=>{
  const source=fs.readFileSync(path.join(__dirname,'../assets/public-gateway.js'),'utf8');
  assert.match(source,/if\(!window\.RailwayAccess\?\.canReadMemberContent\)return Promise\.resolve\(\)/);
- assert.match(source,/if\(!window\.RailwayAccess\?\.canReadMemberContent\|\|!host\|\|host\.hidden\)return/);
+ assert.match(source,/const isCurrent=\(\)=>window\.RailwayAccess\?\.canReadMemberContent&&host\.isConnected&&box\.contains\(host\)&&!host\.hidden/);
  assert.match(source,/return m\.mount\(host\)/);
 });
 

@@ -34,7 +34,7 @@ test('MAP loader failure can retry instead of retaining a rejected promise',()=>
  assert.match(gateway,/mapLoader=null;throw error/);
  assert.match(gateway,/s\.onerror=\(\)=>\{s\.remove\(\);reject/);
  assert.match(gateway,/data-map-retry/);
- assert.match(gateway,/void mountMap\(\)/);
+ assert.match(gateway,/void mountMap\(host\)/);
 });
 
 test('safe artifact build explicitly includes required lazy MAP assets',()=>{

@@ -16,7 +16,7 @@ test('Legacy GIS reference is loaded only on authenticated click',()=>{
  assert.match(source,/data-gis-reference/);
  assert.match(source,/data-legacy-map-load/);
  assert.match(source,/if\(!window\.RailwayAccess\?\.canReadMemberContent\)return/);
- assert.match(source,/void mountMap\(\)/);
+ assert.match(source,/void mountMap\(host\)/);
 });
 test('V8 is sourced OpenMR GPS map and V7 is Public catalogue',()=>{
  const v8=read('unified-map-v8.html'),v7=read('unified-map-v7.html');
