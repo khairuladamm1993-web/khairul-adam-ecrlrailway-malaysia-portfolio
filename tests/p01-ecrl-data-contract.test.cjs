@@ -270,3 +270,18 @@ test('Shared Core preserves existing query and fragment when handing off an asse
  assert.equal(readAssetId('?asset='+asset+'&asset='+asset),null);
  assert.equal(readAssetId('?asset=not-ecrl'),null);
 });
+
+test('Public facility group searches expose all seven loops and both depots in canonical order',()=>{
+ const core=require('../assets/p01-map-core.js');
+ const identity=core.publicAssetIdentity(data,adapter);
+ for(const term of ['PL','Passing loops','Crossing Loop','Laluan berselisih']){
+  assert.deepEqual(core.findPublicAssets(identity,term).map(row=>row.code),['PL01','PL02','PL03','PL04','PL05','PL06','PL07']);
+ }
+ assert.deepEqual(core.findPublicAssets(identity,'depot').map(row=>[row.assetId,row.section]),[
+  ['ecrl-depot-kuantan','B'],['ecrl-depot-gombak-north','C1']
+ ]);
+ assert.deepEqual(core.findPublicAssets(identity,'depot','STN'),[]);
+ assert.equal(core.findPublicAssets(identity,'PL6')[0].section,'C1');
+ assert.equal(core.findPublicAssets(identity,'Kuantan Port City Depot')[0].type,'DEPOT');
+ assert.ok(core.findPublicAssets(identity,'depot').every(row=>!('coordinates' in row)&&!('chainageKm' in row)));
+});

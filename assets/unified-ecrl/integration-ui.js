@@ -12,6 +12,12 @@ const SCHEMATIC_COPY={
  zh:['ECRL 示意图','参考顺序 · 非实体线路','参考站序','终点位置尚未核实'],
  th:['แผนผัง ECRL','ลำดับอ้างอิง · ไม่ใช่แนวรางจริง','ลำดับอ้างอิง','ยังไม่ยืนยันตำแหน่งปลายทาง']
 };
+const DEPOT_COPY={
+ ms:['Depot ECRL','Lokasi fizikal depot belum disahkan'],
+ en:['ECRL depot','Physical depot location unverified'],
+ zh:['ECRL 车辆段','车辆段实际位置尚未核实'],
+ th:['ศูนย์ซ่อมบำรุง ECRL','ยังไม่ยืนยันตำแหน่งจริงของศูนย์ซ่อมบำรุง']
+};
 function create(adapter,{master=root.MRS10ECRLMasterIntelligence?.create(adapter),dataContract,getLocale,getCategory,getZoom,onSelect,onFlags}){
  const $=id=>document.getElementById(id);
  const el=(tag,value,cls)=>{const n=document.createElement(tag);if(value!=null)n.textContent=String(value);if(cls)n.className=cls;return n};
@@ -104,10 +110,11 @@ function create(adapter,{master=root.MRS10ECRLMasterIntelligence?.create(adapter
   const a=adapter.get(id)||master?.endpoints.find(e=>e.assetId===id);if(!a)return null;
   const host=el('div',null,'ecrl-intelligence');host.dataset.ecrlAsset=id;
   const ref=adapter.reference(id);
-  host.append(el('span',a.assetType==='STATION'?ui('station'):a.plCode?ui('loop'):ui('facility'),'ecrl-kicker'));
+  const depot=a.assetType==='DEPOT', depotCopy=DEPOT_COPY[getLocale()]||DEPOT_COPY.en;
+  host.append(el('span',a.assetType==='STATION'?ui('station'):a.plCode?ui('loop'):depot?depotCopy[0]:ui('facility'),'ecrl-kicker'));
   host.append(el('strong',(a.stationCode||a.plCode?(a.stationCode||a.plCode)+' · ':'')+(a.officialName||a.historicalName),'ecrl-name'));
   host.append(el('p',t('notOperational'),'ecrl-status'));
-  host.append(el('p',a.plCode?ui('plNoPoint'):a.portTerminals?ui('portArea'):referenceLabel(ref),'ecrl-accuracy'));
+  host.append(el('p',a.plCode?ui('plNoPoint'):a.portTerminals?ui('portArea'):depot&&!ref?depotCopy[1]:referenceLabel(ref),'ecrl-accuracy'));
   const key=el('div',null,'ecrl-key-facts');
   const isKerteh=a.assetId==='ecrl-yard-kerteh-petronas'||a.assetId==='ecrl-kerteh-petronas-loading-interface';
   field(key,ui('type'),isKerteh?(a.assetType==='HISTORICAL_RAIL_YARD_AREA'?ui('yardType'):ui('yardInterfaceType')):a.assetType);

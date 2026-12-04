@@ -75,8 +75,18 @@
     geometry:{type:'Point',coordinates:[lon,lat]}}];
   });
  }
+ const normalizeAssetSearch=text=>text.toLowerCase().replace(/[^a-z0-9]/g,'');
+ const facilityGroups=new Map([
+  ['pl','PL'],['passingloop','PL'],['passingloops','PL'],['crossingloop','PL'],['crossingloops','PL'],['laluanberselisih','PL'],
+  ['depot','DEPOT'],['depots','DEPOT'],['depotrel','DEPOT']
+ ]);
+ function facilitySearchType(query){
+  return facilityGroups.get(normalizeAssetSearch(query))??null;
+ }
  function findPublicAssets(records,query,type='ALL'){
-  const normalize=text=>text.toLowerCase().replace(/[^a-z0-9]/g,'');
+  const group=facilitySearchType(query);
+  if(group)return records.filter(asset=>asset.type===group&&(type==='ALL'||type===group));
+  const normalize=normalizeAssetSearch;
   const key=normalize(query).replace(/^(stn|pl)([1-9])$/,(_,prefix,digit)=>prefix+'0'+digit);
   return records.filter(asset=>(type==='ALL'||asset.type===type)&&
    (normalize(asset.assetId)===key||normalize([asset.code,asset.name].join(' ')).includes(key)));
@@ -209,7 +219,7 @@
   const canvas=stationType2Canvas(pixelSize);
   map.addImage(id,canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height),{pixelRatio:2});
  }
- const api=Object.freeze({routes,sectionDGauges,readAssetId,assetHref,createEcrlContext,publicAssetIdentity,publicStationReferences,publicPassingLoopReferences,isPassingLoopPlacementHeld,stationType2Canvas,installStationType2,iconPixels,iconScale,facilityMinZoom,findPublicAssets,loadPublicAssetIdentity,publicReferenceAlignment,loadPublicReferenceAlignment,referenceAlignmentSpec,installReferenceAlignment,referenceAlignmentVisible,railwayContextPaint,physicalRailwayPaint});
+ const api=Object.freeze({routes,sectionDGauges,readAssetId,assetHref,createEcrlContext,publicAssetIdentity,publicStationReferences,publicPassingLoopReferences,isPassingLoopPlacementHeld,stationType2Canvas,installStationType2,iconPixels,iconScale,facilityMinZoom,facilitySearchType,findPublicAssets,loadPublicAssetIdentity,publicReferenceAlignment,loadPublicReferenceAlignment,referenceAlignmentSpec,installReferenceAlignment,referenceAlignmentVisible,railwayContextPaint,physicalRailwayPaint});
  if(typeof module==='object')module.exports=api;
  if(root)root.MRS10P01MapCore=api;
 })(typeof window==='undefined'?null:window);

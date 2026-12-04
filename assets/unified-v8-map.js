@@ -4,6 +4,7 @@ import maplibregl from './p01-maplibre.js';
 const $=id=>document.getElementById(id);
 const mapCore=window.MRS10P01MapCore;
 const publicAssetIds=new Set();
+let publicIdentity=[];
 const ecrlReferenceLine='mrs10-v8-ecrl-reference-alignment';
 let ecrlAlignment=null,ecrlAlignmentStatus='loading';
 const referenceCopy={
@@ -250,8 +251,20 @@ function updateSearch(){
  for(const r of emptyRoutes){const btn=el('button',null,r.label+' · '+tr('unlocated'));btn.type='button';btn.dataset.routeId=r.id;btn.onclick=()=>{closeFocus();state.selected=r.id;buildLineup();focusRoute(r.id);host.hidden=true;$('search').value=''};host.append(btn);}
  const references=completeSources.references.filter(r=>normal([r.name,r.code,r.hanzi,r.pinyin].filter(Boolean).join(' ')).includes(q));
  for(const ref of references){const btn=el('button',null,(ref.code?ref.code+' · ':'')+ref.name);btn.type='button';btn.dataset.referenceId=ref.id;btn.onclick=()=>{showReference(ref);host.hidden=true;$('search').value=''};host.append(btn);}
- const infrastructure=[...(ecrl?.search(q)||[]),...(masterIntelligence?.endpoints.filter(e=>normal(e.officialName+' '+e.assetId).includes(q))||[])];
- for(const asset of infrastructure.slice(0,35)){const btn=el('button',null,'ECRL · '+(asset.officialName||asset.historicalName)+' · '+asset.assetId);btn.type='button';btn.onclick=()=>{showInfrastructure(asset.assetId,true);host.hidden=true;$('search').value=''};host.append(btn)}
+ const rawQuery=$('search').value;
+ const group=mapCore.facilitySearchType(rawQuery);
+ const infrastructure=group&&publicIdentity.length
+  ?mapCore.findPublicAssets(publicIdentity,rawQuery).map(({assetId})=>ecrl.get(assetId))
+  :[...(ecrl?.search(q)||[]),...(masterIntelligence?.endpoints.filter(e=>normal(e.officialName+' '+e.assetId).includes(q))||[])];
+ for(const asset of infrastructure.slice(0,35)){
+  const name=asset.officialName||asset.historicalName;
+  const label=asset.plCode?[asset.plCode,name].join(' · '):asset.assetType==='DEPOT'?name:[name,asset.assetId].join(' · ');
+  const btn=el('button',null,'ECRL · '+label);
+  btn.type='button';
+  btn.dataset.ecrlIdentity=asset.assetId;
+  btn.onclick=()=>{showInfrastructure(asset.assetId,true);host.hidden=true;$('search').value=''};
+  host.append(btn);
+ }
  if(!matches.length&&!infrastructure.length&&!references.length&&!emptyRoutes.length)host.append(el('p',null,tr('noResults')));
 }
 function handleSearchKeys(event){
@@ -567,7 +580,8 @@ async function init(){
  try{completeSources=await window.MRS10CompleteSources.load();singapore=await window.MRS10V8Singapore.load();physical=await fetch('./data/unified-v8/physical-network.json').then(r=>{if(!r.ok)throw Error('GEOMETRY_HTTP_'+r.status);return r.json()});window.MRS10V8Geometry.validate(physical);threeRailways=await window.MRS10ThreeRailways.load(window.MRS10V8Geometry);threeRailways.apply(singapore);physical={...physical,nodes:[...physical.nodes,...threeRailways.nodes],segments:[...physical.segments,...threeRailways.segments]};window.MRS10V8Geometry.validate(physical);state.manifest=[...core.loadManifest(kl,ampang),...integration.routes(),...ktm.routes(),...singapore.routes(),...completeSources.routes()]}catch(e){$('map-error').textContent='Registry: '+e.message;return}
  const {adapter,master,dataContract}=mapCore.createEcrlContext();
  try{
-  for(const {assetId} of mapCore.publicAssetIdentity(dataContract,adapter))publicAssetIds.add(assetId);
+  publicIdentity=mapCore.publicAssetIdentity(dataContract,adapter);
+  for(const {assetId} of publicIdentity)publicAssetIds.add(assetId);
  }catch{/* Keep V8 available when the public projection is unavailable. */}
  ecrl=adapter;masterIntelligence=master;
  ecrlUI=window.MRS10ECRLIntegrationUI.create(ecrl,{master:masterIntelligence,dataContract,getLocale:()=>state.locale,getCategory:()=>state.category,getZoom:()=>state.map?.getZoom()??0,onSelect:id=>showInfrastructure(id,true),onFlags:(kind,enabled)=>{closeFocus();if(kind==='ALL')for(const key of Object.keys(ecrl.flags))ecrl.flags[key]=enabled;else ecrl.flags[kind]=enabled;applyVisibility();ecrlUI.render()}});
