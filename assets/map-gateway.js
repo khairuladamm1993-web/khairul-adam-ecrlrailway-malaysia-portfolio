@@ -413,7 +413,7 @@
    document.documentElement.classList.toggle('mrs10-map-fullscreen-open',enabled);
    fullBtn.setAttribute('aria-pressed',String(enabled));
    fullBtn.textContent=enabled?'EXIT FULL SCREEN':'FULL SCREEN';
-   requestAnimationFrame(()=>state.map?.invalidateSize(false));
+   requestAnimationFrame(()=>{if(instance===state)state.map?.invalidateSize(false);});
   };
   fullBtn.addEventListener('click',()=>setFullScreen(!host.classList.contains('mrs10-map-fullscreen')),{signal});
   document.addEventListener('keydown',event=>{if(event.key==='Escape'&&host.classList.contains('mrs10-map-fullscreen'))setFullScreen(false);},{signal});
@@ -508,7 +508,15 @@
  }
  function unmount(){
   if(!instance)return;
-  const old=instance;instance=null;window.RailwayOwnerMap?.unmount();old.controller.abort();for(const observer of old.localeObservers||[])observer.disconnect();try{old.chainageMarker?.remove();}catch{}try{old.map?.remove();}catch{}old.markers.clear();
+  const old=instance,map=old.map;
+  instance=null;
+  old.map=null;
+  window.RailwayOwnerMap?.unmount();
+  old.controller.abort();
+  for(const observer of old.localeObservers||[])observer.disconnect();
+  try{old.chainageMarker?.remove();}catch{}
+  try{map?.remove();}catch{}
+  old.markers.clear();
  }
  R?.onLanguage?.(()=>{if(instance?.host){window.RailwayMapLocale?.apply(instance.host,R.language);instance.applyAccessView?.();}});
  window.RailwayMap=Object.freeze({mount,unmount,get mounted(){return Boolean(instance);},referenceCount(){return points().length}});
