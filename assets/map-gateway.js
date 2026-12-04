@@ -470,7 +470,10 @@
    if(instance!==state||!host.isConnected||!A.canReadMemberContent)return;
    state.leaflet=await loadLeaflet();
    if(instance!==state||!host.isConnected||!A.canReadMemberContent)return;
-   state.map=state.leaflet.map(host.querySelector('[data-map-canvas]'),{zoomControl:true,attributionControl:true,preferCanvas:true,minZoom:5,maxZoom:18});
+   // Leaflet's delayed zoom transition can outlive this role-bound map instance.
+   state.map=state.leaflet.map(host.querySelector('[data-map-canvas]'),{
+    zoomControl:true,zoomAnimation:false,attributionControl:true,preferCanvas:true,minZoom:5,maxZoom:18
+   });
    const basePane=state.map.createPane?.('railwayBase');
    if(basePane){basePane.style.zIndex='200';basePane.classList.add('railway-basemap-pane');}
    const referencePane=state.map.createPane?.('railwayReference');
