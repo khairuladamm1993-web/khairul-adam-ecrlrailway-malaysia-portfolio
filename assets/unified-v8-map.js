@@ -6,6 +6,7 @@ const mapCore=window.MRS10P01MapCore;
 const publicAssetIds=new Set();
 let publicIdentity=[];
 const ecrlReferenceLine='mrs10-v8-ecrl-reference-alignment';
+const railwayContextLayer='mrs10-v8-rail-context';
 let ecrlAlignment=null,ecrlAlignmentStatus='loading';
 const referenceCopy={
  ms:['Jajaran rujukan OSM · pembinaan pada snapshot · belum disahkan secara kejuruteraan','Memuatkan jajaran rujukan ECRL','Jajaran rujukan ECRL tidak tersedia','Segmen rujukan','Snapshot','Cabang · tag OSM'],
@@ -14,6 +15,12 @@ const referenceCopy={
  th:['แนวอ้างอิง OSM · ก่อสร้าง ณ วันที่บันทึก · ยังไม่ยืนยันทางวิศวกรรม','กำลังโหลดแนวอ้างอิง ECRL','แนวอ้างอิง ECRL ไม่พร้อมใช้งาน','ช่วงอ้างอิง','วันที่บันทึก','ทางแยก · แท็ก OSM']
 };
 const referenceRetryLabels={ms:'Cuba lagi',en:'Retry',zh:'重试',th:'ลองอีกครั้ง'};
+const mapLegendNotes={
+ ms:'Rel peta asas · konteks OSM. Status operasi dan pengesahan geometri dinilai berasingan.',
+ en:'Basemap rail · OSM context. Operating status and geometry verification are assessed separately.',
+ zh:'底图铁路 · OSM 参考。运营状态与线路核实分别评估。',
+ th:'รางในแผนที่ฐาน · อ้างอิง OSM สถานะเดินรถและการยืนยันแนวรางประเมินแยกกัน'
+};
 const catalogueLabels={ms:'Buka dalam katalog aset',en:'Open in asset catalogue',zh:'在资产目录中打开',th:'เปิดในรายการทรัพย์สิน'};
 const core=window.MRS10UnifiedV4Registry, kl=window.MRS10KLRegistry,
  ampang=window.MRS10AmpangR219, ampangGIS=window.MRS10AmpangGISR219,
@@ -100,7 +107,7 @@ const focus=window.MRS10V81Focus.create({
  restore:saved=>{state.category=saved.category;state.selected=saved.selected;restoreLayers(saved.layers);r3UI?.select(saved.intelligence||{routeIds:[]});if(saved.camera&&state.map){state.map.stop();state.map.jumpTo(saved.camera);state.zoomDone=true;}buildFilters();buildLegend();buildRoutes();buildLineup();setReferenceVisibility('NORMAL');syncReferenceMarkers()}
 });
 function cameraSnapshot(){return state.map?{center:state.map.getCenter().toArray(),zoom:state.map.getZoom(),bearing:state.map.getBearing(),pitch:state.map.getPitch(),padding:state.map.getPadding()}:null}
-function closeFocus(){cameraIntent++;pendingRouteFocus=null;$('ecrl-no-point').hidden=true;$('ecrl-gateway-return').href=mapCore.routes.gateway;if(state.popup){const old=state.popup;state.popup=null;old.remove()}focus.exit()}
+function closeFocus(){cameraIntent++;pendingRouteFocus=null;const panel=$('ecrl-no-point');panel.hidden=true;panel.replaceChildren();$('ecrl-gateway-return').href=mapCore.routes.gateway;if(state.popup){const old=state.popup;state.popup=null;old.remove()}focus.exit()}
 function mountPopup(host,position){
  $('ecrl-no-point').hidden=true;
  const old=state.popup;state.popup=null;old?.remove();
@@ -115,6 +122,7 @@ function mountPopup(host,position){
   if(host.classList?.contains('ecrl-intelligence'))popupNode.classList.add('ecrl-popup');
   const close=popupNode.querySelector('.maplibregl-popup-close-button');
   if(close){
+   close.setAttribute('aria-label',ecrl.t(state.locale,'close'));
    popupNode.querySelector('.maplibregl-popup-content').prepend(close);
    close.focus({preventScroll:true});
   }
@@ -253,9 +261,11 @@ function updateSearch(){
  for(const ref of references){const btn=el('button',null,(ref.code?ref.code+' · ':'')+ref.name);btn.type='button';btn.dataset.referenceId=ref.id;btn.onclick=()=>{showReference(ref);host.hidden=true;$('search').value=''};host.append(btn);}
  const rawQuery=$('search').value;
  const group=mapCore.facilitySearchType(rawQuery);
- const infrastructure=group&&publicIdentity.length
-  ?mapCore.findPublicAssets(publicIdentity,rawQuery).map(({assetId})=>ecrl.get(assetId))
-  :[...(ecrl?.search(q)||[]),...(masterIntelligence?.endpoints.filter(e=>normal(e.officialName+' '+e.assetId).includes(q))||[])];
+ const shared=mapCore.findPublicAssets(publicIdentity,rawQuery)
+  .filter(row=>group||row.type==='DEPOT').map(({assetId})=>ecrl.get(assetId)).filter(Boolean);
+ const legacy=group&&publicIdentity.length?[]:
+  [...(ecrl?.search(q)||[]),...(masterIntelligence?.endpoints.filter(e=>normal(e.officialName+' '+e.assetId).includes(q))||[])];
+ const infrastructure=[...new Map([...shared,...legacy].map(asset=>[asset.assetId,asset])).values()];
  for(const asset of infrastructure.slice(0,35)){
   const name=asset.officialName||asset.historicalName;
   const label=asset.plCode?[asset.plCode,name].join(' · '):asset.assetType==='DEPOT'?name:[name,asset.assetId].join(' · ');
@@ -292,7 +302,7 @@ function renderOpenMRIntelligence(){
  const rows=completeSources.thailand.links.map(l=>({name:l.from+' ↔ '+(l.to||l.externalRef),kind:l.type,status:l.status,note:l.note,urls:l.sourceUrls}));
  for(const r of singapore.relations||[])rows.push({name:r.from+' ↔ '+r.to,kind:r.type,status:r.routeId==='RTS'?'UNDER_CONSTRUCTION · target Feb 2027 (pinned source)':r.routeId==='SHUTTLE_TEBRAU'?'OPERATIONAL (pinned source)':'TRANSFER / AREA REFERENCE',note:'No inferred through-track or through-train. Physical route mapping requires independent source evidence.',urls:[r.sourceUrl]});
  for(const row of rows){const d=el('details'),summary=el('summary',null,row.name+' · '+row.status);d.append(summary,el('p',null,row.kind),el('p',null,row.note));for(const url of row.urls||[])appendSource(d,url);host.append(d);}
- const labels=['OPERATIONAL','UNDER_CONSTRUCTION','PLANNED','MR_S10_PROPOSAL'].map((k,i)=>['━','┄','┈','◇'][i]+' '+openmr.statusLabel(k,state.locale));$('network-status-key').textContent=labels.join(' · ')+' · ★ '+({ms:'Pertukaran (merah) · gelang pelbagai warna = pelbagai perkhidmatan',en:'Interchange (red) · multicolour ring = multiple services',zh:'红色星号=换乘 · 多色环=多条线路',th:'ดาวสีแดง=จุดเปลี่ยนรถ · วงแหวนหลายสี=หลายเส้นทาง'}[state.locale]||'Interchange')+' · Geometry evidence ≠ operating status · Reference, not survey/feasibility approval';
+ const labels=['OPERATIONAL','UNDER_CONSTRUCTION','PLANNED','MR_S10_PROPOSAL'].map((k,i)=>['━','┄','┈','◇'][i]+' '+openmr.statusLabel(k,state.locale));$('network-status-key').textContent=labels.join(' · ')+' · ★ '+({ms:'Pertukaran (merah) · gelang pelbagai warna = pelbagai perkhidmatan',en:'Interchange (red) · multicolour ring = multiple services',zh:'红色星号=换乘 · 多色环=多条线路',th:'ดาวสีแดง=จุดเปลี่ยนรถ · วงแหวนหลายสี=หลายเส้นทาง'}[state.locale]||'Interchange')+' · '+mapLegendNotes[state.locale];
 }
 function labelFullscreen(){
  const button=$('map-fullscreen');
@@ -303,7 +313,8 @@ function labelFullscreen(){
 }
 function applyLanguage(){
  Object.assign(i18n[state.locale],completeCopy[state.locale]);
- document.documentElement.lang=state.locale;
+ document.documentElement.lang=state.locale==='zh'?'zh-Hans':state.locale;
+ applyBasemapLanguage();
  gps?.label();r3UI?.render();renderOpenMRIntelligence();$('details-toggle').setAttribute('aria-label',tr('mapDetails'));labelFullscreen();
  $('title').textContent=tr('title');$('description').textContent=tr('desc');
  $('lineup-title').textContent=tr('lineup');$('search').placeholder=tr('search');
@@ -314,12 +325,24 @@ function applyLanguage(){
 function geoJSON(){
  return core.toGeoJSON(state.manifest.map(r=>state.results.get(r.id)));
 }
+let labelLocale=null;
+function applyBasemapLanguage(){
+ if(labelLocale===state.locale||!state.map?.isStyleLoaded())return;
+ mapCore.localizeRailwayBasemap(state.map,state.locale);
+ labelLocale=state.locale;
+}
+function syncRailwayBasemap(){
+ const map=state.map;
+ if(mapCore.installRailwayContext(map,railwayContextLayer,state.theme,{urban:true}))setReferenceVisibility(focus.current.mode);
+ applyBasemapLanguage();
+}
 const srcId=id=>'mrs10-v8-source-'+id;
 const layerId=id=>'mrs10-v8-'+id;
 function updateMapLayer(){
  const map=state.map;
  if(!map||!map.isStyleLoaded())return;
  try{
+  syncRailwayBasemap();
   installGeometry();
   for(const r of state.manifest){
    const source=srcId(r.id),lid=layerId(r.id);
@@ -405,7 +428,7 @@ function syncReferenceMarkers(selection=focus.current){
   if(!referenceMarkers.has(ref.id)){const button=el('button','source-facility-pin',ref.icon);button.type='button';button.dataset.referenceId=ref.id;button.setAttribute('aria-label',ref.name);button.onclick=()=>showReference(ref);referenceMarkers.set(ref.id,new maplibregl.Marker({element:button,anchor:'bottom'}).setLngLat(ref.coordinates).addTo(state.map));}
  }
 }
-function noPointPanel(host){const old=state.popup;state.popup=null;old?.remove();const panel=$('ecrl-no-point');panel.replaceChildren();const close=el('button',null,'×');close.type='button';close.setAttribute('aria-label','Close');close.onclick=closeFocus;panel.append(close,host);panel.hidden=false;close.focus({preventScroll:true});}
+function noPointPanel(host){const old=state.popup;state.popup=null;old?.remove();const panel=$('ecrl-no-point');panel.replaceChildren();const close=el('button',null,'×');close.type='button';close.setAttribute('aria-label',ecrl.t(state.locale,'close'));close.onclick=closeFocus;panel.append(close,host);panel.hidden=false;close.focus({preventScroll:true});}
 function showReference(ref){if(!ref)return;cameraIntent++;pendingRouteFocus=null;state.zoomDone=true;focus.enter({mode:'REFERENCE_FOCUS',routeIds:[],referenceId:ref.id});state.selected='reference:'+ref.id;buildRoutes();buildLineup();const host=el('div','source-reference');host.dataset.referenceId=ref.id;host.append(el('h3',null,(ref.code?ref.code+' · ':'')+ref.name));for(const value of [ref.hanzi,ref.pinyin,ref.status,ref.geometryStatus])if(value)host.append(el('p',null,value));appendSource(host,ref.sourceUrl);if(ref.coordinates){mountPopup(host,ref.coordinates);state.map.easeTo({center:ref.coordinates,zoom:12,duration:250});}else{host.append(el('p',null,tr('unlocated')));noPointPanel(host);}}
 function showUnlocatedStation(route,stop){if(!stop)return;focus.enter({mode:'STATION_FOCUS',routeIds:[route.id],stationId:stop.id});state.selected=route.id;buildRoutes();buildLineup();const host=el('div');host.dataset.unlocatedStation=stop.id;host.append(el('h3',null,stop.name),el('p',null,route.label),el('p',null,tr('unlocated')),el('p',null,stop.locationStatus||route.geometryStatus||'UNKNOWN'));appendSource(host,stop.sourceUrl||route.source);noPointPanel(host);}
 
@@ -435,7 +458,7 @@ function showInfrastructure(assetId,moveCamera=false,referenceOnly=false){
  focus.enter({mode:'INFRASTRUCTURE_FOCUS',routeIds:[],assetId,referenceOnly});r3UI?.select({assetIds:[assetId],contexts:['ECRL']});
  if(moveCamera&&visible&&state.map)state.map.easeTo({center:ref.coordinates,zoom:Math.max(state.map.getZoom(),12.5),duration:300});
  if(visible&&state.map){mountPopup(host,ref.coordinates)}
- else{const old=state.popup;state.popup=null;old?.remove();const panel=$('ecrl-no-point');panel.replaceChildren();const close=el('button',null,'×');close.type='button';close.setAttribute('aria-label',ecrl.t(state.locale,'close'));close.onclick=closeFocus;panel.append(close,host);panel.hidden=false;close.focus({preventScroll:true})}
+ else noPointPanel(host);
 }
 function gatewaySessionHost(){
  try{
@@ -483,16 +506,16 @@ function fitOnce(){
 function startMap(){
  try{
   state.map=new maplibregl.Map({container:'map',style:styleURL(),center:[101.69,3.13],zoom:10.1,
-   bearing:0,pitch:0,attributionControl:true});
+   bearing:0,pitch:0,attributionControl:{compact:true}});
   gps=window.OpenMRGPS.create({map:state.map,maplibregl,button:$('my-location'),clearButton:$('gps-clear'),message:$('gps-status'),getLocale:()=>state.locale,onRequest:()=>{pendingRouteFocus=null;state.zoomDone=true;return ++cameraIntent;},canCenter:intent=>intent===cameraIntent});
   window.addEventListener('pagehide',e=>{if(!e.persisted)gps.dispose()});
   state.map.addControl(new maplibregl.NavigationControl({showCompass:true}),'top-right');
   state.map.on('dragstart',()=>{cameraIntent++;pendingRouteFocus=null;state.zoomDone=true;});
   state.map.on('zoomend',()=>ecrlUI?.syncSchematic());
   state.map.on('style.load',()=>{
-   state.mapReady=true;state.networkError=false;
-   // style.load is earlier than isStyleLoaded() on some MapLibre builds.
-   // A second safe layer-install gate runs on load/idle.
+   state.mapReady=true;state.networkError=false;labelLocale=null;
+   // The style can accept its context layer before the map finishes loading tiles.
+   syncRailwayBasemap();
    updateMapLayer();showStatus();
   });
   state.map.on('load',()=>{
@@ -506,6 +529,7 @@ function startMap(){
      const missing=state.manifest.some(route=>
       !state.map.getSource(srcId(route.id))||!state.map.getLayer(layerId(route.id)))||(ecrl&&!ecrl.snapshot(state.map).layersPresent);
      if((state.points.size&&missing)||(ecrlAlignment&&!state.map.getLayer(ecrlReferenceLine))){updateMapLayer();fitOnce();}
+     else syncRailwayBasemap();
     }
     if(pendingRestore)restoreLayers(pendingRestore);
     showStatus();
@@ -740,7 +764,13 @@ function geometryStatus(){
  retry.textContent=referenceRetryLabels[state.locale];
 }
 function setReferenceVisibility(mode){
- const map=state.map;if(!map?.getLayer(ecrlReferenceLine))return;
+ const map=state.map;
+ if(map?.getLayer(railwayContextLayer)){
+  const visible=['NORMAL','INFRASTRUCTURE_FOCUS'].includes(mode)&&['ECRL','MRS10','All','Malaysia'].includes(state.category);
+  const value=visible?'visible':'none';
+  if(map.getLayoutProperty(railwayContextLayer,'visibility')!==value)map.setLayoutProperty(railwayContextLayer,'visibility',value);
+ }
+ if(!map?.getLayer(ecrlReferenceLine))return;
  const enabled=Object.values(ecrl?.flags??{}).some(Boolean);
  const visibility=mapCore.referenceAlignmentVisible(state.category,mode,enabled)?'visible':'none';
  if(map.getLayoutProperty(ecrlReferenceLine,'visibility')!==visibility)map.setLayoutProperty(ecrlReferenceLine,'visibility',visibility);

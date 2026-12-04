@@ -75,7 +75,8 @@
     geometry:{type:'Point',coordinates:[lon,lat]}}];
   });
  }
- const normalizeAssetSearch=text=>text.toLowerCase().replace(/[^a-z0-9]/g,'');
+ const assetSearchWords=text=>text.normalize('NFKD').toLowerCase().replace(/\p{M}/gu,'').match(/[a-z0-9]+/g)??[];
+ const normalizeAssetSearch=text=>assetSearchWords(text).join('');
  const facilityGroups=new Map([
   ['pl','PL'],['passingloop','PL'],['passingloops','PL'],['crossingloop','PL'],['crossingloops','PL'],['laluanberselisih','PL'],
   ['depot','DEPOT'],['depots','DEPOT'],['depotrel','DEPOT']
@@ -88,8 +89,15 @@
   if(group)return records.filter(asset=>asset.type===group&&(type==='ALL'||type===group));
   const normalize=normalizeAssetSearch;
   const key=normalize(query).replace(/^(stn|pl)([1-9])$/,(_,prefix,digit)=>prefix+'0'+digit);
-  return records.filter(asset=>(type==='ALL'||asset.type===type)&&
-   (normalize(asset.assetId)===key||normalize([asset.code,asset.name].join(' ')).includes(key)));
+  if(!key)return [];
+  const words=assetSearchWords(query);
+  return records.filter(asset=>{
+   if(type!=='ALL'&&asset.type!==type)return false;
+   if(normalize(asset.assetId)===key||normalize([asset.code,asset.name].join(' ')).includes(key))return true;
+   if(asset.type!=='DEPOT'||words.length<2)return false;
+   const nameWords=assetSearchWords(asset.name);
+   return words.every(word=>nameWords.includes(word));
+  });
  }
  async function loadPublicAssetIdentity(retry=false){
   const url='./data/ecrl-public-identity-v1.json';
@@ -179,6 +187,31 @@
   return {'line-color':theme==='dark'?'#87c6d6':'#527d8b','line-opacity':0.62,
    'line-width':['interpolate',['linear'],['zoom'],8,0.7,11,0.95,13,1.3,15,1.7,17,2.1,18,2.4]};
  }
+ function installRailwayContext(map,id,theme,{urban=false}={}){
+  if(map.getLayer(id))return false;
+  const style=map.getStyle();
+  const transportation=style.layers.find(layer=>layer['source-layer']==='transportation'&&style.sources[layer.source]?.type==='vector');
+  if(!transportation)return false;
+  const conventional=['all',['==',['get','class'],'rail'],
+   ['in',['get','subclass'],['literal',urban?['rail','narrow_gauge','preserved','funicular']:['rail','narrow_gauge']]]];
+  const urbanRail=['all',['==',['get','class'],'transit'],
+   ['in',['get','subclass'],['literal',['subway','light_rail','monorail','tram']]]];
+  map.addLayer({id,type:'line',source:transportation.source,'source-layer':'transportation',minzoom:8,
+   filter:urban?['any',conventional,urbanRail]:conventional,
+   layout:{'line-cap':'round','line-join':'round'},paint:railwayContextPaint(theme)},
+   style.layers.find(layer=>layer.type==='symbol')?.id);
+  return true;
+ }
+ function localizeRailwayBasemap(map,locale){
+  const localName=locale==='zh'?['name:zh','name:zh-Hans']:['name:'+locale];
+  const keys=[...new Set([...localName,'name:en','name:latin','name'])];
+  const text=['coalesce',...keys.map(key=>['get',key]),''];
+  for(const layer of map.getStyle().layers){
+   if(layer.type==='symbol'&&layer.layout?.['text-field']!=null&&
+      /^(label_|water_name(?:_|$)|waterway_line_label|poi_|airport$|highway-name-|place_|highway_name_other$)/.test(layer.id))
+    map.setLayoutProperty(layer.id,'text-field',text);
+  }
+ }
  function physicalRailwayPaint(){
   const approximate=['==',['get','geometryVerification'],'SECONDARY_APPROXIMATE'];
   const planned=['in',['get','operationalStatus'],['literal',['UNDER_CONSTRUCTION','PLANNED']]];
@@ -219,7 +252,7 @@
   const canvas=stationType2Canvas(pixelSize);
   map.addImage(id,canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height),{pixelRatio:2});
  }
- const api=Object.freeze({routes,sectionDGauges,readAssetId,assetHref,createEcrlContext,publicAssetIdentity,publicStationReferences,publicPassingLoopReferences,isPassingLoopPlacementHeld,stationType2Canvas,installStationType2,iconPixels,iconScale,facilityMinZoom,facilitySearchType,findPublicAssets,loadPublicAssetIdentity,publicReferenceAlignment,loadPublicReferenceAlignment,referenceAlignmentSpec,installReferenceAlignment,referenceAlignmentVisible,railwayContextPaint,physicalRailwayPaint});
+ const api=Object.freeze({routes,sectionDGauges,readAssetId,assetHref,createEcrlContext,publicAssetIdentity,publicStationReferences,publicPassingLoopReferences,isPassingLoopPlacementHeld,stationType2Canvas,installStationType2,iconPixels,iconScale,facilityMinZoom,facilitySearchType,findPublicAssets,loadPublicAssetIdentity,publicReferenceAlignment,loadPublicReferenceAlignment,referenceAlignmentSpec,installReferenceAlignment,referenceAlignmentVisible,railwayContextPaint,installRailwayContext,localizeRailwayBasemap,physicalRailwayPaint});
  if(typeof module==='object')module.exports=api;
  if(root)root.MRS10P01MapCore=api;
 })(typeof window==='undefined'?null:window);

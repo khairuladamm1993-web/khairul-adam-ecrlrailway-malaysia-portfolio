@@ -437,14 +437,7 @@ const interchangeId=id=>layerId(id)+'-interchange';
 const interchangeRelations=new Set(['INTERCHANGE','CONNECTED_STATION_COMPLEX']);
 function installGeographicContext(map){
  const style=map.getStyle();
- const transportation=style.layers.find(layer=>layer['source-layer']==='transportation'&&style.sources[layer.source]?.type==='vector');
- if(transportation&&!map.getLayer(railContext)){
-  // Same source taxonomy as R211. Basemap rail is context without an ECRL designation.
-  map.addLayer({id:railContext,type:'line',source:transportation.source,'source-layer':'transportation',minzoom:8,
-   filter:['all',['==',['get','class'],'rail'],['in',['get','subclass'],['literal',['rail','narrow_gauge']]]],
-   paint:window.MRS10P01MapCore.railwayContextPaint(state.theme)},
-   style.layers.find(layer=>layer.type==='symbol')?.id);
- }
+ window.MRS10P01MapCore.installRailwayContext(map,railContext,state.theme);
  if(state.referenceAlignment?.features.length){
   window.MRS10P01MapCore.installReferenceAlignment(map,ecrlReferenceLine,{
    geometry:state.referenceAlignment,structures:state.alignmentStructures,branches:state.alignmentBranches

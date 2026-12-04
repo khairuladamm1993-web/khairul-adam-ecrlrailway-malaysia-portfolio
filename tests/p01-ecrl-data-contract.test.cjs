@@ -285,3 +285,17 @@ test('Public facility group searches expose all seven loops and both depots in c
  assert.equal(core.findPublicAssets(identity,'Kuantan Port City Depot')[0].type,'DEPOT');
  assert.ok(core.findPublicAssets(identity,'depot').every(row=>!('coordinates' in row)&&!('chainageKm' in row)));
 });
+
+test('Depot keyword order, punctuation and casing preserve exact public identities',()=>{
+ const core=require('../assets/p01-map-core.js');
+ const identity=core.publicAssetIdentity(data,adapter);
+ for(const [query,expected] of [
+  ['Depot kuantan',['ecrl-depot-kuantan']],['Kuantan depot',['ecrl-depot-kuantan']],
+  ['  DÉPOT / EMU ',['ecrl-depot-gombak-north']],['emu depot',['ecrl-depot-gombak-north']],
+  ['depots',['ecrl-depot-kuantan','ecrl-depot-gombak-north']],
+  ['Depot kuantan emu',[]],['  ',[]],['???',[]]
+ ]){
+  assert.deepEqual(core.findPublicAssets(identity,query).map(row=>row.assetId),expected,query);
+ }
+ assert.deepEqual(core.findPublicAssets(identity,'Depot kuantan','PL'),[]);
+});
