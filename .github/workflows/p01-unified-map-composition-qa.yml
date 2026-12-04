@@ -23,7 +23,7 @@ jobs:
     permissions:
       contents: read
     env:
-      P01_PRODUCT_SHA: 8b3370f0926359507811c970144a47d94e71cdb9
+      P01_PRODUCT_SHA: 97e6c2d610a60af495b376b6111d20b5c6d9a57f
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -45,6 +45,7 @@ jobs:
           node --check assets/p01-map-core.js
           node --check assets/unified-v7-map.js
           node --check assets/unified-v8-map.js
+          node --check assets/unified-ecrl/integration-ui.js
           node --check assets/public-gateway.js
           node --check assets/map-gateway.js
           node --test tests/p01-ecrl-data-contract.test.cjs tests/p01-role-map-integration.test.cjs tests/p01-role-map-runtime.test.cjs tests/p01-member-public-map-contract.test.cjs tests/unified-ecrl-owner-calibration.test.cjs tests/unified-v81-focus.test.cjs
