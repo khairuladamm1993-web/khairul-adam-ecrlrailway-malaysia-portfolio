@@ -343,8 +343,8 @@ function updateMapLayer(){
  const map=state.map;
  if(!map||!map.isStyleLoaded())return;
  try{
-  syncRailwayBasemap();
   installGeometry();
+  syncRailwayBasemap();
   for(const r of state.manifest){
    const source=srcId(r.id),lid=layerId(r.id);
    const data=core.toGeoJSON([state.results.get(r.id)]);
@@ -528,7 +528,8 @@ function startMap(){
      state.mapReady=true;
      const missing=state.manifest.some(route=>
       !state.map.getSource(srcId(route.id))||!state.map.getLayer(layerId(route.id)))||(ecrl&&!ecrl.snapshot(state.map).layersPresent);
-     if((state.points.size&&missing)||(ecrlAlignment&&!state.map.getLayer(ecrlReferenceLine))){updateMapLayer();fitOnce();}
+     const missingPhysical=physical&&!state.map.getLayer('mrs10-v8-geometry');
+     if(missingPhysical||(state.points.size&&missing)||(ecrlAlignment&&!state.map.getLayer(ecrlReferenceLine))){updateMapLayer();fitOnce();}
      else syncRailwayBasemap();
     }
     if(pendingRestore)restoreLayers(pendingRestore);

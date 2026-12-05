@@ -881,7 +881,7 @@ async function checkRailDetail(page,engine,device){
  await page.waitForFunction(({alignment,context})=>window.ecrlTestMap?.getLayer(alignment)&&
   window.ecrlTestMap.getLayer(context)&&window.ecrlTestMap.isStyleLoaded(),{alignment,context});
  assert.deepEqual(await page.evaluate(id=>window.ecrlTestMap.getPaintProperty(id,'line-width'),context),
-  ['interpolate',['linear'],['zoom'],8,1.4,11,2.1,13,2.5,15,2.8,17,3.1,18,3.3]);
+  ['interpolate',['linear'],['zoom'],8,2.1,11,3.1,13,3.5,15,3.8,17,4.1,18,4.3]);
  const reference=await page.evaluate(async id=>{
   const map=window.ecrlTestMap,{features}=await map.getSource(id).getData();
   const edge=features.find(f=>f.properties.structure==='bridge');
@@ -910,7 +910,18 @@ async function checkRailDetail(page,engine,device){
  }
  const layer='mrs10-v8-geometry',source='mrs10-v8-physical';
  assert.equal((await page.goto(base+'/unified-map-v8.html')).status(),200);
- await page.waitForFunction(id=>window.ecrlTestMap?.getLayer(id)&&window.ecrlTestMap.isStyleLoaded(),layer);
+ const waitForTrackLayers=()=>page.waitForFunction(({layer,source})=>{
+  const map=window.ecrlTestMap;
+  return map?.isStyleLoaded()&&map.getLayer('mrs10-v8-rail-context')&&map.getLayer(layer)&&map.getSource(source);
+ },{layer,source});
+ await waitForTrackLayers();
+ // Replacing a vector style must restore the shared context and physical layer.
+ await page.locator('#theme').click();
+ await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
+ await waitForTrackLayers();
+ await page.locator('#theme').click();
+ await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
+ await waitForTrackLayers();
  const physical=await page.evaluate(async ({layer,source})=>{
   const map=window.ecrlTestMap,{features}=await map.getSource(source).getData();
   return {count:features.length,approximate:features.filter(f=>f.properties.geometryVerification==='SECONDARY_APPROXIMATE').length,
