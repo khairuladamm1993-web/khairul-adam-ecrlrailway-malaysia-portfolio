@@ -881,7 +881,7 @@ async function checkRailDetail(page,engine,device){
  await page.waitForFunction(({alignment,context})=>window.ecrlTestMap?.getLayer(alignment)&&
   window.ecrlTestMap.getLayer(context)&&window.ecrlTestMap.isStyleLoaded(),{alignment,context});
  assert.deepEqual(await page.evaluate(id=>window.ecrlTestMap.getPaintProperty(id,'line-width'),context),
-  ['interpolate',['linear'],['zoom'],8,0.7,11,0.95,13,1.3,15,1.7,17,2.1,18,2.4]);
+  ['interpolate',['linear'],['zoom'],8,1.4,11,2.1,13,2.5,15,2.8,17,3.1,18,3.3]);
  const reference=await page.evaluate(async id=>{
   const map=window.ecrlTestMap,{features}=await map.getSource(id).getData();
   const edge=features.find(f=>f.properties.structure==='bridge');
@@ -891,6 +891,18 @@ async function checkRailDetail(page,engine,device){
  },alignment);
  assert.equal(reference.count,453);
  assert.deepEqual(reference.dash,[2.4,1.5]);
+ // Exercise a real map tap while several reference segments may share the hit box.
+ await page.locator('#map').scrollIntoViewIfNeeded();
+ await page.evaluate(center=>window.ecrlTestMap.jumpTo({center,zoom:10}),reference.center);
+ await page.waitForFunction(id=>window.ecrlTestMap.areTilesLoaded()&&window.ecrlTestMap.queryRenderedFeatures({layers:[id]}).length>0,alignment);
+ const refTarget=await page.evaluate(center=>{const {x,y}=window.ecrlTestMap.project(center);return {x,y}},reference.center);
+ const publicCanvas=page.locator('#map canvas');
+ if(device==='desktop')await publicCanvas.click({position:refTarget});else await publicCanvas.tap({position:refTarget});
+ const ecrlPopup=page.locator('.maplibregl-popup [data-ecrl-reference-segment]');
+ await ecrlPopup.waitFor();
+ assert.match(await ecrlPopup.innerText(),/Segmen rujukan ECRL/);
+ await img('v7-ecrl-z10-tap');
+ await page.locator('.maplibregl-popup-close-button').click();
  for(const zoom of [8,13,17]){
   await page.evaluate(({center,zoom})=>window.ecrlTestMap.jumpTo({center,zoom}),{center:reference.center,zoom});
   await page.waitForFunction(id=>window.ecrlTestMap.areTilesLoaded()&&window.ecrlTestMap.queryRenderedFeatures({layers:[id]}).length>0,alignment);
@@ -912,7 +924,7 @@ async function checkRailDetail(page,engine,device){
  assert.equal(physical.separate,true);
  const approximate=['==',['get','geometryVerification'],'SECONDARY_APPROXIMATE'];
  const w=(matched,secondary)=>['case',approximate,secondary,matched];
- assert.deepEqual(physical.width,['interpolate',['linear'],['zoom'],8,w(1.4,0.9),11,w(2,1.1),13,w(2.8,1.4),15,w(3.4,1.7),17,w(4,2)]);
+ assert.deepEqual(physical.width,['interpolate',['linear'],['zoom'],8,w(2.4,1),11,w(3.2,1.3),13,w(3.8,1.6),15,w(4.3,1.9),17,w(4.8,2.2)]);
  assert.deepEqual(physical.opacity,['case',approximate,0.55,0.85]);
  assert.deepEqual(physical.dash.slice(0,3),['case',approximate,['literal',[1,2]]]);
  const {center,segmentId}=await page.evaluate(async id=>{
@@ -1003,7 +1015,7 @@ async function checkIconZoomTiers(page,engine,device,member){
  const mapSource=member?'mrs10-v8-ecrl-infra':'mrs10-v7-ecrl-localities';
  const panel=page.locator('#ecrl-schematic');
  if(member){
-  assert.deepEqual(await page.evaluate(()=>window.ecrlTestMap.getLayoutProperty('mrs10-v8-mrt-kajang-interchange','icon-size')),sizeSpec(interchangeSizes,64));
+  assert.deepEqual(await page.evaluate(()=>window.ecrlTestMap.getPaintProperty('mrs10-v8-mrt-kajang-interchange','circle-radius')),sizeSpec(interchangeSizes,2));
   await panel.locator('summary').click();
  }
  for(const [zoom,stn,facility] of [[5,8,0],[6,16,0],[9,24,16],[13,34,24],[16,34,26]]){

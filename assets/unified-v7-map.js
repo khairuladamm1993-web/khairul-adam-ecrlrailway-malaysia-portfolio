@@ -492,8 +492,7 @@ function updateMapLayer(){
     }});
    const transferLayer=interchangeId(r.id);
    if(!map.getLayer(transferLayer))map.addLayer({id:transferLayer,type:'circle',source,filter:interchange,
-    paint:{'circle-color':r.color,'circle-radius':window.MRS10P01MapCore.iconScale('INTERCHANGE',2),
-     'circle-stroke-color':'#fff','circle-stroke-width':2,'circle-opacity':1}});
+    paint:window.MRS10P01MapCore.interchangeRingPaint(r.color)});
   }
   installGeographicContext(map);
   applyVisibility();
@@ -560,11 +559,8 @@ function applyVisibility(){
 function showAlignmentEvidence(event){
  const map=state.map;
  if(!state.referenceAlignment||!['ECRL','All'].includes(state.category)||!map.getLayer(ecrlReferenceLine))return;
- const {x,y}=event.point;
- const hits=map.queryRenderedFeatures([[x-5,y-5],[x+5,y+5]],{layers:[ecrlReferenceLine]});
- const ids=new Set(hits.map(hit=>hit.properties.segmentId));
- if(ids.size!==1)return;
- const [id]=ids;
+ const id=window.MRS10P01MapCore.railwayHit(map,event.point,ecrlReferenceLine)?.properties.segmentId;
+ if(!id)return false;
  const segment=state.referenceAlignment.features.find(feature=>feature.id===id);
  if(!segment)return;
  const [title,idLabel,snapshotLabel]=alignmentEvidenceLabels[state.locale];
@@ -586,15 +582,31 @@ function showAlignmentEvidence(event){
  source.href='https://www.openstreetmap.org/way/'+segment.properties.osmWayId;
  source.target='_blank';source.rel='noopener noreferrer';
  host.append(source);
+ mountRailwayPopup(host,event);
+ return true;
+}
+function showRailwayContextAt(event){
+ const mapCore=window.MRS10P01MapCore;
+ const hit=mapCore.railwayHit(state.map,event.point,railContext);
+ if(!hit)return;
+ const label=mapCore.railContextLabels[state.locale],host=el('div');
+ host.dataset.railContext='osm';
+ const name=mapCore.railwayName(hit.properties,state.locale);
+ host.append(el('strong',null,name||label));
+ if(name)host.append(el('p',null,label));
+ mountRailwayPopup(host,event);
+}
+function mountRailwayPopup(host,event){
+ const {x,y}=event.point;
  closeReferenceContext();
  state.popup?.remove();
- const {clientWidth,clientHeight}=map.getCanvas();
+ const {clientWidth,clientHeight}=state.map.getCanvas();
  const maxWidth=Math.min(280,Math.floor(clientWidth*0.74));
  const vertical=y>=(clientHeight-2)/2?'bottom':'top';
  const horizontal=x<maxWidth/2?'-left':x>clientWidth-maxWidth/2?'-right':'';
  const popup=new maplibregl.Popup({
   anchor:vertical+horizontal,className:'p01-v7-alignment-popup',maxWidth:maxWidth+'px',focusAfterOpen:false
- }).setLngLat(event.lngLat).setDOMContent(host).addTo(map);
+ }).setLngLat(event.lngLat).setDOMContent(host).addTo(state.map);
  state.popup=popup;
  requestAnimationFrame(()=>{
   if(state.popup!==popup)return;
@@ -706,7 +718,7 @@ function startMap(){
    }
    const hit=hits[0];
    const point=hit&&findGeo(hit.properties.routeId,hit.properties.id);
-   if(!point){showAlignmentEvidence(e);return;}
+   if(!point){if(!showAlignmentEvidence(e))showRailwayContextAt(e);return;}
    closeReferenceContext();
    state.selected=point.routeId;state.railFocus=true;buildRoutes();buildLineup();applyVisibility();showPopup(point);
   });

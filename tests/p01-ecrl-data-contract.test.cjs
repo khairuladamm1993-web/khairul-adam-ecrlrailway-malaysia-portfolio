@@ -299,3 +299,18 @@ test('Depot keyword order, punctuation and casing preserve exact public identiti
  }
  assert.deepEqual(core.findPublicAssets(identity,'Depot kuantan','PL'),[]);
 });
+
+test('Railway hit selects the closest rendered geometry and respects layer visibility',()=>{
+ const core=require('../assets/p01-map-core.js');
+ const hit=(y,name)=>({properties:{name},geometry:{type:'LineString',coordinates:[[0,y],[20,y]]}});
+ const near=hit(1,'Nearest'),far=hit(8,'Farther');
+ const map={getLayer:()=>({minzoom:7}),getLayoutProperty:()=>undefined,getZoom:()=>9,
+  queryRenderedFeatures:()=>[far,near],project:([x,y])=>({x,y})};
+ assert.equal(core.railwayHit(map,{x:10,y:0},'rail'),near);
+ assert.equal(core.railwayHit(map,{x:35,y:0},'rail'),null);
+ assert.equal(core.railwayHit({...map,getZoom:()=>6},{x:10,y:0},'rail'),null);
+ assert.equal(core.railwayHit({...map,getLayoutProperty:()=> 'none'},{x:10,y:0},'rail'),null);
+ assert.equal(core.railwayName({name:'Route',ref:'A','name:ms':'Laluan'},'ms'),'Laluan');
+ assert.equal(core.railwayName({ref:'A'},'en'),'A');
+ assert.deepEqual(core.interchangeRingPaint('#123456')['circle-radius'],core.iconScale('INTERCHANGE',2));
+});

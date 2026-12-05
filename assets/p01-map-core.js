@@ -168,9 +168,9 @@
     paint:{'line-color':['step',['zoom'],green,11,
      ['match',['get','structure'],'tunnel',tunnel,['bridge','viaduct'],bridge,green]],
      'line-opacity':0.92,'line-dasharray':[2.4,1.5],
-     'line-width':['interpolate',['linear'],['zoom'],5,1.5,10,2.6,11,3,
-      13,['case',['==',['get','branch'],true],2,3.8],
-      17,['case',['==',['get','branch'],true],2.8,5.2]]}}
+     'line-width':['interpolate',['linear'],['zoom'],5,1.8,10,4,11,4.3,
+      13,['case',['==',['get','branch'],true],2.8,4.8],
+      17,['case',['==',['get','branch'],true],3.4,5.6]]}}
   };
  }
  function installReferenceAlignment(map,id,alignment,theme,before){
@@ -184,8 +184,8 @@
   return enabled&&((mode==='NORMAL'&&['MRS10','Malaysia','All','ECRL'].includes(category))||mode==='INFRASTRUCTURE_FOCUS');
  }
  function railwayContextPaint(theme='light'){
-  return {'line-color':theme==='dark'?'#87c6d6':'#527d8b','line-opacity':0.62,
-   'line-width':['interpolate',['linear'],['zoom'],8,0.7,11,0.95,13,1.3,15,1.7,17,2.1,18,2.4]};
+  return {'line-color':theme==='dark'?'#87c6d6':'#527d8b','line-opacity':0.78,
+   'line-width':['interpolate',['linear'],['zoom'],8,1.4,11,2.1,13,2.5,15,2.8,17,3.1,18,3.3]};
  }
  function installRailwayContext(map,id,theme,{urban=false}={}){
   if(map.getLayer(id))return false;
@@ -196,11 +196,51 @@
    ['in',['get','subclass'],['literal',urban?['rail','narrow_gauge','preserved','funicular']:['rail','narrow_gauge']]]];
   const urbanRail=['all',['==',['get','class'],'transit'],
    ['in',['get','subclass'],['literal',['subway','light_rail','monorail','tram']]]];
-  map.addLayer({id,type:'line',source:transportation.source,'source-layer':'transportation',minzoom:8,
+  map.addLayer({id,type:'line',source:transportation.source,'source-layer':'transportation',minzoom:7,
    filter:urban?['any',conventional,urbanRail]:conventional,
    layout:{'line-cap':'round','line-join':'round'},paint:railwayContextPaint(theme)},
    style.layers.find(layer=>layer.type==='symbol')?.id);
   return true;
+ }
+ function trackDistance(map,point,geometry){
+  const lines=geometry?.type==='LineString'?[geometry.coordinates]:geometry?.type==='MultiLineString'?geometry.coordinates:[];
+  let best=Infinity;
+  for(const line of lines){
+   if(line.length<2)continue;
+   let a=map.project(line[0]);
+   for(let i=1;i<line.length;i++){
+    const b=map.project(line[i]),dx=b.x-a.x,dy=b.y-a.y;
+    const t=Math.max(0,Math.min(1,((point.x-a.x)*dx+(point.y-a.y)*dy)/(dx*dx+dy*dy||1)));
+    best=Math.min(best,Math.hypot(point.x-a.x-t*dx,point.y-a.y-t*dy));
+    a=b;
+   }
+  }
+  return best;
+ }
+ function railwayHit(map,point,layer,radius=10){
+  const definition=map.getLayer(layer);
+  if(!definition||map.getLayoutProperty(layer,'visibility')==='none'||
+     (definition.minzoom!=null&&map.getZoom()<definition.minzoom))return null;
+  const {x,y}=point;
+  const hits=map.queryRenderedFeatures([[x-radius,y-radius],[x+radius,y+radius]],{layers:[layer]});
+  let closest=null,best=radius;
+  for(const hit of hits){
+   const distance=trackDistance(map,point,hit.geometry);
+   if(distance<best){closest=hit;best=distance}
+  }
+  return closest;
+ }
+ function railwayName(properties,locale,fallback){
+  return [properties?.['name:'+locale],properties?.['name:en'],properties?.name,properties?.ref]
+   .find(name=>typeof name==='string'&&name.trim())?.trim()||fallback;
+ }
+ const railContextLabels=Object.freeze({
+  ms:'Segmen rel · rujukan peta asas OSM',en:'Rail segment · OSM basemap reference',
+  zh:'铁路区段 · OSM 底图参考',th:'ช่วงราง · ข้อมูลอ้างอิงจากแผนที่ฐาน OSM'
+ });
+ function interchangeRingPaint(color){
+  return {'circle-color':'#fff','circle-radius':iconScale('INTERCHANGE',2),
+   'circle-stroke-color':color,'circle-stroke-width':2.5};
  }
  function localizeRailwayBasemap(map,locale){
   const localName=locale==='zh'?['name:zh','name:zh-Hans']:['name:'+locale];
@@ -217,8 +257,8 @@
   const planned=['in',['get','operationalStatus'],['literal',['UNDER_CONSTRUCTION','PLANNED']]];
   const width=(matched,secondary)=>['case',approximate,secondary,matched];
   return {'line-color':['get','color'],'line-opacity':['case',approximate,0.55,0.85],
-   'line-width':['interpolate',['linear'],['zoom'],8,width(1.4,0.9),11,width(2,1.1),13,width(2.8,1.4),
-    15,width(3.4,1.7),17,width(4,2)],
+   'line-width':['interpolate',['linear'],['zoom'],8,width(2.4,1),11,width(3.2,1.3),13,width(3.8,1.6),
+    15,width(4.3,1.9),17,width(4.8,2.2)],
    'line-dasharray':['case',approximate,['literal',[1,2]],planned,['literal',[2,2]],['literal',[1,0]]]};
  }
  const iconZoomStops=Object.freeze([6,9,13,16]);
@@ -252,7 +292,7 @@
   const canvas=stationType2Canvas(pixelSize);
   map.addImage(id,canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height),{pixelRatio:2});
  }
- const api=Object.freeze({routes,sectionDGauges,readAssetId,assetHref,createEcrlContext,publicAssetIdentity,publicStationReferences,publicPassingLoopReferences,isPassingLoopPlacementHeld,stationType2Canvas,installStationType2,iconPixels,iconScale,facilityMinZoom,facilitySearchType,findPublicAssets,loadPublicAssetIdentity,publicReferenceAlignment,loadPublicReferenceAlignment,referenceAlignmentSpec,installReferenceAlignment,referenceAlignmentVisible,railwayContextPaint,installRailwayContext,localizeRailwayBasemap,physicalRailwayPaint});
+ const api=Object.freeze({routes,sectionDGauges,readAssetId,assetHref,createEcrlContext,publicAssetIdentity,publicStationReferences,publicPassingLoopReferences,isPassingLoopPlacementHeld,stationType2Canvas,installStationType2,iconPixels,iconScale,facilityMinZoom,facilitySearchType,findPublicAssets,loadPublicAssetIdentity,publicReferenceAlignment,loadPublicReferenceAlignment,referenceAlignmentSpec,installReferenceAlignment,referenceAlignmentVisible,railwayContextPaint,installRailwayContext,trackDistance,railwayHit,railwayName,railContextLabels,interchangeRingPaint,localizeRailwayBasemap,physicalRailwayPaint});
  if(typeof module==='object')module.exports=api;
  if(root)root.MRS10P01MapCore=api;
 })(typeof window==='undefined'?null:window);

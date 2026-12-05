@@ -98,7 +98,7 @@ const focus=window.MRS10V81Focus.create({
   if(!state.map?.getLayer('mrs10-v8-geometry'))return;
   ecrl?.setVisibility(state.map,state.category,selection.mode);setReferenceVisibility(selection.mode);syncReferenceMarkers(selection);
   const visible=new Set(selection.routeIds);
-  for(const r of state.manifest)for(const suffix of ['', '-ring','-inner','-interchange']){
+  for(const r of state.manifest)for(const suffix of ['', '-ring','-inner','-interchange','-interchange-shared']){
    const id=layerId(r.id)+suffix;if(state.map.getLayer(id))state.map.setLayoutProperty(id,'visibility',visible.has(r.id)?'visible':'none');
   }
   const ids=selection.segmentIds||physical.segments.filter(s=>s.routeIds.some(id=>visible.has(id))).map(s=>s.segmentId);
@@ -302,7 +302,7 @@ function renderOpenMRIntelligence(){
  const rows=completeSources.thailand.links.map(l=>({name:l.from+' ↔ '+(l.to||l.externalRef),kind:l.type,status:l.status,note:l.note,urls:l.sourceUrls}));
  for(const r of singapore.relations||[])rows.push({name:r.from+' ↔ '+r.to,kind:r.type,status:r.routeId==='RTS'?'UNDER_CONSTRUCTION · target Feb 2027 (pinned source)':r.routeId==='SHUTTLE_TEBRAU'?'OPERATIONAL (pinned source)':'TRANSFER / AREA REFERENCE',note:'No inferred through-track or through-train. Physical route mapping requires independent source evidence.',urls:[r.sourceUrl]});
  for(const row of rows){const d=el('details'),summary=el('summary',null,row.name+' · '+row.status);d.append(summary,el('p',null,row.kind),el('p',null,row.note));for(const url of row.urls||[])appendSource(d,url);host.append(d);}
- const labels=['OPERATIONAL','UNDER_CONSTRUCTION','PLANNED','MR_S10_PROPOSAL'].map((k,i)=>['━','┄','┈','◇'][i]+' '+openmr.statusLabel(k,state.locale));$('network-status-key').textContent=labels.join(' · ')+' · ★ '+({ms:'Pertukaran (merah) · gelang pelbagai warna = pelbagai perkhidmatan',en:'Interchange (red) · multicolour ring = multiple services',zh:'红色星号=换乘 · 多色环=多条线路',th:'ดาวสีแดง=จุดเปลี่ยนรถ · วงแหวนหลายสี=หลายเส้นทาง'}[state.locale]||'Interchange')+' · '+mapLegendNotes[state.locale];
+ const labels=['OPERATIONAL','UNDER_CONSTRUCTION','PLANNED','MR_S10_PROPOSAL'].map((k,i)=>['━','┄','┈','◇'][i]+' '+openmr.statusLabel(k,state.locale));$('network-status-key').textContent=labels.join(' · ')+' · ◎ '+({ms:'Pertukaran · gelang pelbagai warna = pelbagai perkhidmatan',en:'Interchange · multicolour ring = multiple services',zh:'圆环＝换乘 · 多色环＝多条线路',th:'วงแหวน = จุดเปลี่ยนรถ · วงแหวนหลายสี = หลายเส้นทาง'}[state.locale]||'Interchange')+' · '+mapLegendNotes[state.locale];
 }
 function labelFullscreen(){
  const button=$('map-fullscreen');
@@ -378,6 +378,7 @@ function applyVisibility(){
  for(const r of state.manifest){
   const id=layerId(r.id);
   if(state.map.getLayer(id+'-interchange'))state.map.setLayoutProperty(id+'-interchange','visibility',routeVisible(r)?'visible':'none');
+  if(state.map.getLayer(id+'-interchange-shared'))state.map.setLayoutProperty(id+'-interchange-shared','visibility',routeVisible(r)?'visible':'none');
   if(state.map.getLayer(id+'-ring'))state.map.setLayoutProperty(id+'-ring','visibility',routeVisible(r)?'visible':'none');
   if(state.map.getLayer(id+'-inner'))state.map.setLayoutProperty(id+'-inner','visibility',routeVisible(r)?'visible':'none');
   if(state.map.getLayer(id))state.map.setLayoutProperty(id,'visibility',
@@ -547,7 +548,7 @@ function startMap(){
    if(closest&&(!candidates.length||closest.distance<candidates[0].distance)){showInfrastructure(closest.assetId);return}
    const point=candidates[0]?.point;
    state.lastTap.stationId=point?.id||null;
-   if(!point){if(!showTrackAt(e))showReferenceAlignmentAt(e);return;}
+   if(!point){if(!showTrackAt(e)&&!showReferenceAlignmentAt(e))showRailwayContextAt(e);return;}
    showPopup(point);
   };
   let touchTap=null;
@@ -785,10 +786,9 @@ async function loadReferenceAlignment(){
 function showReferenceAlignmentAt(e){
  const map=state.map;
  if(!ecrlAlignment||!map.getLayer(ecrlReferenceLine)||map.getLayoutProperty(ecrlReferenceLine,'visibility')==='none')return;
- const {x,y}=e.point;
- const ids=new Set(map.queryRenderedFeatures([[x-5,y-5],[x+5,y+5]],{layers:[ecrlReferenceLine]}).map(hit=>hit.properties.segmentId));
- if(ids.size!==1)return;
- const id=[...ids][0],feature=ecrlAlignment.geometry.features.find(f=>f.id===id);if(!feature)return;
+ const id=mapCore.railwayHit(map,e.point,ecrlReferenceLine)?.properties.segmentId;
+ if(!id)return false;
+ const feature=ecrlAlignment.geometry.features.find(f=>f.id===id);if(!feature)return;
  const [title,,,segmentLabel,snapshotLabel,branchLabel]=referenceCopy[state.locale];
  const host=el('div');host.dataset.ecrlReferenceSegment=id;
  const [heading,...qualification]=title.split(' · ');
@@ -833,34 +833,47 @@ function registerSharedPalette(routeIds){
  }
  return key;
 }
-function registerInterchangeStar(){
- const key='mrs10-v8-interchange-red-star',map=state.map;if(map.hasImage(key))return key;
- const c=document.createElement('canvas');c.width=c.height=64;
- const ctx=c.getContext('2d');ctx.beginPath();
- for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?12:26,x=32+r*Math.cos(a),y=32+r*Math.sin(a);i?ctx.lineTo(x,y):ctx.moveTo(x,y)}
- ctx.closePath();ctx.fillStyle='#d71920';ctx.strokeStyle='#fff';ctx.lineWidth=5;ctx.lineJoin='round';ctx.fill();ctx.stroke();
- map.addImage(key,ctx.getImageData(0,0,64,64));return key;
-}
-function installInnerDots(){const star=registerInterchangeStar();for(const r of state.manifest){
+function installInnerDots(){for(const r of state.manifest){
  for(const kind of ['solid','pending','future']){const name=r.id+'-'+kind;if(!state.map.hasImage(name)){
   const c=document.createElement('canvas');c.width=c.height=40;const ctx=c.getContext('2d');ctx.strokeStyle=r.color;ctx.lineWidth=3;ctx.fillStyle=kind==='future'?'#fff3c4':'white';if(kind!=='solid')ctx.setLineDash([5,4]);ctx.beginPath();ctx.arc(20,20,14,0,Math.PI*2);ctx.fill();ctx.stroke();state.map.addImage(name,ctx.getImageData(0,0,40,40));
  }}
- if(!state.map.getLayer(layerId(r.id)+'-ring'))state.map.addLayer({id:layerId(r.id)+'-ring',type:'symbol',source:srcId(r.id),layout:{'icon-image':['case',['has','sharedPalette'],['get','sharedPalette'],['get','future'],r.id+'-future',['get','pending'],r.id+'-pending',r.id+'-solid'],'icon-size':['interpolate',['linear'],['zoom'],3,0.18,7,0.30,8,0.42,13,0.6],'icon-allow-overlap':true,'icon-ignore-placement':true}});
- const outer=layerId(r.id)+'-interchange';if(!state.map.getLayer(outer))state.map.addLayer({id:outer,type:'symbol',source:srcId(r.id),filter:['==',['get','interchange'],true],layout:{'icon-image':star,'icon-size':mapCore.iconScale('INTERCHANGE',64),'icon-allow-overlap':true,'icon-ignore-placement':true}});
+ const source=srcId(r.id),ring=layerId(r.id)+'-ring',outer=layerId(r.id)+'-interchange';
+ const interchange=['==',['get','interchange'],true];
+ const hasPalette=['has','sharedPalette'];
+ if(!state.map.getLayer(ring))state.map.addLayer({id:ring,type:'symbol',source,filter:['!',interchange],
+  layout:{'icon-image':['case',['get','future'],r.id+'-future',['get','pending'],r.id+'-pending',r.id+'-solid'],'icon-size':['interpolate',['linear'],['zoom'],3,0.18,7,0.30,8,0.42,13,0.6],'icon-allow-overlap':true,'icon-ignore-placement':true}});
+ if(!state.map.getLayer(outer))state.map.addLayer({id:outer,type:'circle',source,filter:['all',interchange,['!',hasPalette]],
+  paint:mapCore.interchangeRingPaint(r.color)});
+ const shared=outer+'-shared';
+ if(!state.map.getLayer(shared))state.map.addLayer({id:shared,type:'symbol',source,filter:['all',interchange,hasPalette],
+  layout:{'icon-image':['get','sharedPalette'],'icon-size':mapCore.iconScale('INTERCHANGE',64),'icon-allow-overlap':true,'icon-ignore-placement':true}});
  const id=layerId(r.id)+'-inner';if(!state.map.getLayer(id))state.map.addLayer({id,type:'circle',source:srcId(r.id),paint:{'circle-color':r.color,'circle-radius':['interpolate',['linear'],['zoom'],3,0.8,8,1.5,13,2],'circle-opacity':r.operationalStatus&&r.operationalStatus!=='OPERATIONAL'?0.45:1}})}}
+function showRailwayContextAt(e){
+ const hit=mapCore.railwayHit(state.map,e.point,railwayContextLayer);
+ if(!hit)return;
+ const label=mapCore.railContextLabels[state.locale],host=el('div');
+ host.dataset.railContext='osm';
+ const name=mapCore.railwayName(hit.properties,state.locale);
+ host.append(el('strong',null,name||label));
+ if(name)host.append(el('p',null,label));
+ mountPopup(host,e.lngLat);
+}
 function showTrackAt(e){
- if(!state.map.getLayer('mrs10-v8-geometry'))return false;
- // Source-geometry hit fallback avoids thin-line GPU query differences on WebKit.
- // Only already-visible source segments participate; no alignment is generated.
- const filter=state.map.getFilter('mrs10-v8-geometry');
- const allowed=filter?.[2]?.[1];
- const distance=(p,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y;const t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)};
- let s=null,best=12;
- for(const candidate of physical.segments){
-  if(allowed&&!allowed.includes(candidate.segmentId))continue;
-  if(candidate.geometryVerification==='SECONDARY_APPROXIMATE'&&!$('approximate').checked)continue;
-  const lines=candidate.geometry?.type==='LineString'?[candidate.geometry.coordinates]:candidate.geometry?.type==='MultiLineString'?candidate.geometry.coordinates:[];
-  for(const line of lines)for(let i=1;i<line.length;i++){const d=distance(e.point,state.map.project(line[i-1]),state.map.project(line[i]));if(d<best){best=d;s=candidate}}
+ const map=state.map,layer='mrs10-v8-geometry';
+ if(!map.getLayer(layer)||map.getLayoutProperty(layer,'visibility')==='none')return false;
+ const id=mapCore.railwayHit(map,e.point,layer,12)?.properties.segmentId;
+ let s=id?physical.segments.find(segment=>segment.segmentId===id):null;
+ // Some WebKit runs miss rendered features between dashes. Keep the
+ // source fallback restricted to segments admitted by the visible layer.
+ if(!s){
+  const allowed=new Set(map.getFilter(layer)?.[2]?.[1]??[]);
+  let best=12;
+  for(const candidate of physical.segments){
+   if(!allowed.has(candidate.segmentId))continue;
+   if(candidate.geometryVerification==='SECONDARY_APPROXIMATE'&&!$('approximate').checked)continue;
+   const distance=mapCore.trackDistance(map,e.point,candidate.geometry);
+   if(distance<best){best=distance;s=candidate;}
+  }
  }
  if(!s)return false;
  // A unique rendered ECRL reference takes priority over an opt-in approximation.
@@ -870,12 +883,15 @@ function showTrackAt(e){
  const segmentIds=window.MRS10V81Focus.component(physical,s.segmentId);
  const routeIds=openmr.routesForSegment(s);
  focus.enter({mode:'TRACK_FOCUS',...(routeIds.length?{}:{segmentIds}),routeIds,segmentId:s.segmentId});if(routeIds.length){state.selected=routeIds[0];buildRoutes();buildLineup();}r3UI?.select({routeIds,segmentId:s.segmentId});
- const host=el('div');host.append(el('strong',null,tr('track')),el('p',null,s.segmentId));
- for(const [label,value] of [['railwayType',s.railwayType],['verification',s.geometryVerification],['confidence',s.confidence],['sourceDate',s.sourceDate]])host.append(el('p',null,tr(label)+': '+(value??'UNKNOWN')));
+ const routeNames=routeIds.map(id=>state.manifest.find(r=>r.id===id)?.label).filter(Boolean);
+ const name=mapCore.railwayName(s.osmTags,state.locale,routeNames.join(' / ')||tr('track'));
+ const host=el('div');host.dataset.trackSegment=s.segmentId;
+ host.append(el('strong',null,name),el('p',null,s.segmentId),el('p',null,tr('verification')+': '+s.geometryVerification));
+ for(const [label,value] of [['railwayType',s.railwayType],['confidence',s.confidence],['sourceDate',s.sourceDate]])host.append(el('p',null,tr(label)+': '+(value??'UNKNOWN')));
  for(const key of ['trackCount','gauge','electrification','bridge','tunnel','operationalStatus','topologyValidation'])host.append(el('p',null,key+': '+(s[key]==null?'UNKNOWN':typeof s[key]==='object'?JSON.stringify(s[key]):s[key])));
  host.append(el('p',null,tr('serviceRelation')+': '+(routeIds.join(' / ')||'UNKNOWN')),el('p',null,'Station–track anchors: UNKNOWN'));
  if(s.routeIds.includes('sg-CHANGI_APM'))host.append(el('p',null,threeRailways.copy(state.locale).track));
- appendSource(host,s.sourceUrl);appendFocusLineup(host,routeIds);compactSourceDetails(host);mountPopup(host,e.lngLat);if(routeIds.length)focusRoute(routeIds[0]);else{const coords=physical.segments.filter(s=>segmentIds.includes(s.segmentId)).flatMap(s=>s.geometry?.type==='LineString'?s.geometry.coordinates:[]);if(coords.length>1)state.map.fitBounds([[Math.min(...coords.map(c=>c[0])),Math.min(...coords.map(c=>c[1]))],[Math.max(...coords.map(c=>c[0])),Math.max(...coords.map(c=>c[1]))]],{padding:70,maxZoom:14,duration:300,bearing:state.map.getBearing()});}
+ appendSource(host,s.sourceUrl);appendFocusLineup(host,routeIds);compactSourceDetails(host);mountPopup(host,e.lngLat);
  return true;
 }
 
@@ -886,4 +902,4 @@ window.MRS10ThreeRailwaysQA=Object.freeze({snapshot:()=>({status:threeRailways?.
 
 window.OpenMRQA=Object.freeze({gps:()=>gps?.snapshot(),category:()=>state.category,operation:id=>openmr.operation(state.manifest.find(r=>r.id===id)),version:'OpenMR-S10 R3'});
 
-window.OpenMRR3QA=Object.freeze({snapshot:()=>({sourceLoaded:!!r3Data&&!!r3Gaps,...r3UI?.snapshot(),gapCount:r3Gaps?.gaps.length||0}),visual:()=>{const image=id=>{const x=state.map.getImage(id),p=x?.data;return {bytes:p?.data||p,width:p?.width||x?.width}};const star=image('mrs10-v8-interchange-red-star'),idx=(Math.floor(star.width/2)*star.width+Math.floor(star.width/2))*4;const keys=state.map.listImages().filter(k=>k.startsWith('mrs10-v8-shared-'));return {starCentre:Array.from(star.bytes?.slice(idx,idx+4)||[]),paletteCount:keys.length,paletteColorsPreserved:keys.every(key=>{const bytes=image(key).bytes,colors=new Set();for(let i=0;i<bytes.length;i+=4)if(bytes[i+3]===255)colors.add((bytes[i]<<16)|(bytes[i+1]<<8)|bytes[i+2]);return key.slice('mrs10-v8-shared-'.length).split('|').every(id=>colors.has(parseInt(state.manifest.find(r=>r.id===id).color.slice(1),16)));})}},inventory:()=>window.OpenMRIntelligence.registry({manifest:state.manifest,results:state.results,physical,ecrl,relations:relationsFor}).map(({id,objectType,sourceURL,geometryVerificationStatus,missingData})=>({id,objectType,sourceURL,geometryVerificationStatus,missingData}))});
+window.OpenMRR3QA=Object.freeze({snapshot:()=>({sourceLoaded:!!r3Data&&!!r3Gaps,...r3UI?.snapshot(),gapCount:r3Gaps?.gaps.length||0}),visual:()=>{const image=id=>{const x=state.map.getImage(id),p=x?.data;return {bytes:p?.data||p,width:p?.width||x?.width}};const keys=state.map.listImages().filter(k=>k.startsWith('mrs10-v8-shared-'));return {circleLayers:state.map.getStyle().layers.filter(l=>l.type==='circle'&&l.id.endsWith('-interchange')).length,paletteCount:keys.length,paletteColorsPreserved:keys.every(key=>{const bytes=image(key).bytes,colors=new Set();for(let i=0;i<bytes.length;i+=4)if(bytes[i+3]===255)colors.add((bytes[i]<<16)|(bytes[i+1]<<8)|bytes[i+2]);return key.slice('mrs10-v8-shared-'.length).split('|').every(id=>colors.has(parseInt(state.manifest.find(r=>r.id===id).color.slice(1),16)));})}},inventory:()=>window.OpenMRIntelligence.registry({manifest:state.manifest,results:state.results,physical,ecrl,relations:relationsFor}).map(({id,objectType,sourceURL,geometryVerificationStatus,missingData})=>({id,objectType,sourceURL,geometryVerificationStatus,missingData}))});
