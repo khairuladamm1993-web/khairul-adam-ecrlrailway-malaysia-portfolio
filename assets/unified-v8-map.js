@@ -118,7 +118,7 @@ function mountPopup(host,position){
   // Keep button handlers working while isolating popup interactions from map taps.
   popupNode.addEventListener('click',event=>event.stopPropagation());
   popupNode.classList.add('p01-map-popup');
-  if(host.dataset.ecrlReferenceSegment)popupNode.classList.add('p01-v8-reference-popup');
+  if(host.dataset.ecrlReferenceSegment||host.dataset.railContext)popupNode.classList.add('p01-v8-reference-popup');
   if(host.classList?.contains('ecrl-intelligence'))popupNode.classList.add('ecrl-popup');
   const close=popupNode.querySelector('.maplibregl-popup-close-button');
   if(close){

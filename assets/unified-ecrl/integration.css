@@ -112,3 +112,10 @@
 .ecrl-schematic-spur{display:grid;grid-template-columns:minmax(0,1fr) minmax(18px,48px) minmax(0,1fr);align-items:center;gap:7px;padding:4px 0;font-size:.75rem}
 .ecrl-spur-end{position:relative;height:0;border-top:2px solid #7c3aed}
 .ecrl-spur-end::after{content:"";position:absolute;right:0;top:-5px;width:8px;height:8px;background:#7c3aed;border:1px solid white;border-radius:50%}
+
+/* Keep OSM attribution readable while inspecting a railway reference on mobile. */
+@media(max-width:900px){
+ .p01-v8-map .mapbox:has(.maplibregl-compact-show) .p01-v8-reference-popup{
+  bottom:max(82px,calc(70px + env(safe-area-inset-bottom)));
+ }
+}
