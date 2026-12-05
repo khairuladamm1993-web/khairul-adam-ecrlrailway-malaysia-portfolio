@@ -35,7 +35,7 @@ test('public registry does not contain credentials, login identities or auth tok
 test('Owner dashboard loads real access layer, no mock role selector',()=>{
  assert.match(page,/<script src="assets\/access\.js"><\/script>/);
  assert.match(page,/<script defer src="assets\/owner-command-center\.js"><\/script>/);
- assert.match(source,/A\.canAdmin/);
+ assert.match(source,/A\??\.canAdmin/);
  assert.match(source,/A\.status==='authenticated'/);
  assert.doesNotMatch(source,/localStorage|sessionStorage|role=admin|user_metadata/);
 });
@@ -79,8 +79,12 @@ test('Admin fetches evidence, never grants or modifies backend role',async()=>{
  assert(f.requests>=3); // registry + two public GitHub refs
  assert.equal(f.nodes.get('project-count').textContent,'3');
  assert.equal(f.nodes.get('future-count').textContent,'2');
+ assert.equal(f.nodes.get('project-grid').childNodes.length,3);
  f.access.canAdmin=false;f.access.status='public';f.listeners['railway-access-change']();
  assert.equal(f.nodes.get('dashboard').hidden,true);
+ assert.equal(f.nodes.get('project-grid').childNodes.length,0);
+ assert.equal(f.nodes.get('github-live').childNodes.length,0);
+ assert.equal(f.nodes.get('project-count').textContent,'');
 });
 test('Admin link only appears behind server-authorized canAdmin rendering',()=>{
  const ui=read('assets/member-gateway.js');

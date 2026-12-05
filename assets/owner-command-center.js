@@ -11,7 +11,8 @@
  const dashboard=document.getElementById('dashboard');
  const refreshButton=document.getElementById('refresh-dashboard');
  const $=id=>document.getElementById(id);
- let pending=false,lastAuthorized=false,refreshCount=0,lastRefreshAt=0;
+ let pending=false,lastAuthorized=false,refreshCount=0,lastRefreshAt=0,roleRevision=0;
+ const adminActive=()=>Boolean(A?.canAdmin&&A.status==='authenticated');
  const el=(tag,cls,value)=>{
   const node=document.createElement(tag);
   if(cls)node.className=cls;
@@ -30,8 +31,17 @@
   return new Intl.DateTimeFormat('en-MY',{day:'2-digit',month:'short',year:'numeric',timeZone:'Asia/Kuala_Lumpur'}).format(d);
  };
  function guard(){
-  const allowed=Boolean(A&&A.canAdmin&&A.status==='authenticated');
-  if(!allowed){
+  if(!adminActive()){
+   if(lastAuthorized){
+    roleRevision++;
+    for(const id of ['project-grid','github-live','vercel-live','source-coverage','roadmap','action-hub']){
+     $(id)?.replaceChildren();
+    }
+    for(const id of ['registry-date','registry-sync-status','project-count','future-count','issues-count','two-way-state','refresh-state']){
+     const node=$(id);
+     if(node){node.textContent='';delete node.dataset.mode;}
+    }
+   }
    lastAuthorized=false;
    dashboard.hidden=true;gate.hidden=false;
    const status=A?.status||'unavailable';
@@ -208,18 +218,18 @@
   return {state:latest.status==='completed'?String(latest.conclusion||'UNKNOWN').toUpperCase():'IN PROGRESS',
    url:latest.html_url||null,at:latest.updated_at||null};
  }
- async function renderGitHub(registry){
+ async function renderGitHub(registry,isCurrent){
   const host=$('github-live');host.replaceChildren();
   const configs=registry.projects.flatMap(p=>p.liveGithub||[]);
   for(const item of configs){
-   if(!A.canAdmin)break;
+   if(!isCurrent())return;
    const row=el('div','proof');
    const left=el('div','');left.append(el('strong','',item.label),el('p','meta',item.repo+' · '+item.ref));
    const right=el('span','state','CHECKING…');
    row.append(left,right);host.append(row);
    try{
     const live=await fetchPublicGitHub(item);
-    if(!A.canAdmin){host.replaceChildren();return;}
+    if(!isCurrent())return;
     const commit=safeLink(live.sha.slice(0,10),live.source);
     const meta=el('p','meta');
     meta.append(el('span','',dateLabel(live.time)+' · '));if(commit)meta.append(commit);
@@ -228,7 +238,7 @@
     const ci=el('p','meta','CI: CHECKING…');left.append(ci);
     try{
      const run=await fetchGitHubCI(item,live.sha);
-     if(!A.canAdmin)return;
+     if(!isCurrent())return;
      ci.replaceChildren(el('span','',run.state==='NO RUN'?'CI: NO RUN — not a test PASS':('CI: '+run.state+' · ')));
      const link=run.url?safeLink('Run details',run.url):null;
      if(link)ci.append(link);
@@ -240,7 +250,7 @@
    }
   }
  }
- async function renderVercel(){
+ async function renderVercel(isCurrent){
   const host=$('vercel-live');if(!host)return;
   host.replaceChildren(el('p','support','Owner-only read bridge: checking configuration…'));
   if(typeof A.ownerDashboardAccessToken!=='function'){
@@ -249,17 +259,19 @@
   }
   try{
    const token=await A.ownerDashboardAccessToken();
+   if(!isCurrent())return false;
    if(!token){host.replaceChildren(el('p','support','NOT AUTHORIZED · Vercel live status requires a verified Owner/Admin session.'));return false;}
    const response=await fetch('api/owner-project-status',{
     method:'GET',cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/json'}
    });
+   if(!isCurrent())return false;
    if(!response.ok){
     host.replaceChildren(el('p','support','NOT CONNECTED · Live Vercel bridge unavailable (HTTP '+response.status+'). Existing dated snapshots are preserved.'));
     return false;
    }
    const result=await response.json();
    if(result.status!=='OK'||!Array.isArray(result.projects))throw Error('Unexpected project status response');
-   if(!A.canAdmin)return false;
+   if(!isCurrent())return false;
    host.replaceChildren();
    for(const d of result.projects){
     const row=el('div','proof'),left=el('div','');
@@ -280,18 +292,21 @@
    }
    return true;
   }catch{
+   if(!isCurrent())return false;
    host.replaceChildren(el('p','support','UNVERIFIED · Vercel bridge could not complete the safe read. No cached snapshot is presented as live.'));
    return false;
   }
  }
  async function refresh(){
-  if(pending||!A?.canAdmin||A.status!=='authenticated')return;
+  if(pending||!adminActive())return;
+  const revision=roleRevision;
+  const isCurrent=()=>revision===roleRevision&&adminActive();
   pending=true;lastRefreshAt=Date.now();refreshButton.disabled=true;
   $('refresh-state').textContent='Reading evidence register…';
   try{
    const result=await loadRegistry();
    const r=result.data;
-   if(!A.canAdmin)return;
+   if(!isCurrent())return;
    renderProjects(r,result.live);renderSourceCoverage(r);
    const two=$('two-way-state');
    if(two){
@@ -310,16 +325,20 @@
      'SNAPSHOT STALE · Both GitHub readers unavailable; old actions must not be treated as current.';
    }
    $('refresh-state').textContent=(result.live?'Registry LIVE from '+result.source:'REGISTRY SNAPSHOT — no live verification')+' · GitHub commits/CI loading · Vercel and Swift not live-linked';
-   await renderGitHub(r);
-   const vercelLive=await renderVercel();
-   if(A.canAdmin){
+   await renderGitHub(r,isCurrent);
+   if(!isCurrent())return;
+   const vercelLive=await renderVercel(isCurrent);
+   if(isCurrent()){
     refreshCount++;
     const time=new Date().toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',hour12:false});
     $('refresh-state').textContent='CHECK #'+refreshCount+' · '+time+' MYT · Registry '+(result.live?result.source+' LIVE':'SNAPSHOT / NOT LIVE')+' · Vercel '+(vercelLive?'live':'snapshot')+' · Swift checkpoint · ChatGPT checkpoint via authorized GitHub connector only';
    }
   }catch(error){
-   $('refresh-state').textContent='UNVERIFIED: '+String(error?.message||error)+' — old snapshots are not treated as live.';
-  }finally{pending=false;refreshButton.disabled=false;}
+   if(isCurrent())$('refresh-state').textContent='UNVERIFIED: '+String(error?.message||error)+' — old snapshots are not treated as live.';
+  }finally{
+   pending=false;refreshButton.disabled=false;
+   if(revision!==roleRevision&&adminActive())void refresh();
+  }
  }
  refreshButton.addEventListener('click',()=>void refresh());
  window.addEventListener('railway-access-change',guard);

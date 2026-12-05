@@ -645,7 +645,7 @@ test('public production artifact contains no embedded protected survey, topology
 });
 
 
-test('MR-S10 is the primary visible identity while personal name stays contextual',()=>{
+test('MR-S10 is the visible identity across the welcome, gateway and portfolio',()=>{
   const dir=build('build-production.py','railway-production-');
   const index=fs.readFileSync(path.join(dir,'index.html'),'utf8');
   const gateway=fs.readFileSync(path.join(dir,'gateway.html'),'utf8');
@@ -659,10 +659,9 @@ test('MR-S10 is the primary visible identity while personal name stays contextua
   assert(!gateway.includes('KHAIRUL ADAM'));
   assert(portfolio.includes('<title>MR-S10 | Railway Portfolio</title>'));
   assert(portfolio.includes('class="nav-brand">MR-S10'));
-  assert(portfolio.includes('<h2>About the Project Owner</h2>'));
-  assert(portfolio.includes('<strong>Khairul Adam</strong> develops MR-S10'));
-  assert(portfolio.includes('PROJECT OWNER · KHAIRUL ADAM'));
-  assert(portfolio.includes('By 阿当93'));
+  assert(portfolio.includes('<h2>About MR-S10</h2>'));
+  assert(portfolio.includes('mailto:contact@mrs10.com'));
+  assert.doesNotMatch(index+portfolio,/khairul\s+adam|阿当93|schema\.org\/Person|"@type"\s*:\s*"Person"/i);
   assert(refs.includes('<title>MR-S10 | Railway Project References</title>'));
   assert(refs.includes('<div class="kicker">MR-S10</div>'));
   assert(!refs.includes('Equipment references supplied by Khairul Adam'));

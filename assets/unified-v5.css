@@ -29,3 +29,8 @@ footer{font-size:.78rem;margin-top:14px}footer a{color:inherit}
 .shared-services{border-top:1px solid #a6b5c0;padding-top:8px;margin-top:8px}
 .shared-services .service-change{display:flex;align-items:center;gap:8px;min-height:35px;font-size:12px;margin:4px 0;color:#183140;background:white}
 .shared-services .swatch{min-width:14px;width:14px;height:14px}
+
+.p01-railway-details{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:8px 0}
+.p01-railway-details button{min-height:44px;padding:6px 12px}
+.p01-railway-details button[aria-pressed="true"]{border:2px solid currentColor;font-weight:700}
+.p01-railway-details small{color:var(--sub);flex:1 1 210px}

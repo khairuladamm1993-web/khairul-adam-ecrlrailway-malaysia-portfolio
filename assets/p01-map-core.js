@@ -168,7 +168,7 @@
     paint:{'line-color':['step',['zoom'],green,11,
      ['match',['get','structure'],'tunnel',tunnel,['bridge','viaduct'],bridge,green]],
      'line-opacity':0.92,'line-dasharray':[2.4,1.5],
-     'line-width':['interpolate',['linear'],['zoom'],5,1.8,10,4,11,4.3,
+     'line-width':['interpolate',['linear'],['zoom'],5,1.8,10,4.4,11,4.6,
       13,['case',['==',['get','branch'],true],2.8,4.8],
       17,['case',['==',['get','branch'],true],3.4,5.6]]}}
   };
@@ -185,22 +185,59 @@
  }
  function railwayContextPaint(theme='light'){
   return {'line-color':theme==='dark'?'#87c6d6':'#527d8b','line-opacity':0.78,
-   'line-width':['interpolate',['linear'],['zoom'],8,1.4,11,2.1,13,2.5,15,2.8,17,3.1,18,3.3]};
+   'line-width':['interpolate',['linear'],['zoom'],8,2.1,11,3.1,13,3.5,15,3.8,17,4.1,18,4.3]};
  }
- function installRailwayContext(map,id,theme,{urban=false}={}){
+ const malaysiaRailModes=Object.freeze({
+  ECRL:['rail','narrow_gauge'],KTM:['rail','narrow_gauge'],ETS:['rail','narrow_gauge'],
+  Intercity:['rail','narrow_gauge'],ERL:['rail','narrow_gauge'],
+  MRT:['subway','light_rail'],LRT:['light_rail','subway'],Monorail:['monorail'],
+  Sabah:['rail','narrow_gauge'], 'Sarawak ART':[]
+ });
+ const malaysiaOverview=['MRS10','Malaysia','All'];
+ function malaysiaRailContextFilter(category){
+  const modes=malaysiaOverview.includes(category)
+   ?['rail','narrow_gauge','preserved','funicular','subway','light_rail','monorail','tram']
+   :malaysiaRailModes[category];
+  if(!modes?.length)return null;
+  const byClass=(type,classes)=>['all',['==',['get','class'],type],
+   ['in',['get','subclass'],['literal',modes.filter(mode=>classes.includes(mode))]]];
+  return ['any',byClass('rail',['rail','narrow_gauge','preserved','funicular']),
+   byClass('transit',['subway','light_rail','monorail','tram'])];
+ }
+ function installRailwayContext(map,id,theme){
   if(map.getLayer(id))return false;
   const style=map.getStyle();
   const transportation=style.layers.find(layer=>layer['source-layer']==='transportation'&&style.sources[layer.source]?.type==='vector');
   if(!transportation)return false;
-  const conventional=['all',['==',['get','class'],'rail'],
-   ['in',['get','subclass'],['literal',urban?['rail','narrow_gauge','preserved','funicular']:['rail','narrow_gauge']]]];
-  const urbanRail=['all',['==',['get','class'],'transit'],
-   ['in',['get','subclass'],['literal',['subway','light_rail','monorail','tram']]]];
   map.addLayer({id,type:'line',source:transportation.source,'source-layer':'transportation',minzoom:7,
-   filter:urban?['any',conventional,urbanRail]:conventional,
+   filter:malaysiaRailContextFilter('Malaysia'),
    layout:{'line-cap':'round','line-join':'round'},paint:railwayContextPaint(theme)},
    style.layers.find(layer=>layer.type==='symbol')?.id);
   return true;
+ }
+ function setRailwayContext(map,id,category,enabled){
+  if(!map?.getLayer(id))return;
+  const filter=malaysiaRailContextFilter(category);
+  const visibility=enabled&&filter?'visible':'none';
+  if(map.getLayoutProperty(id,'visibility')!==visibility)map.setLayoutProperty(id,'visibility',visibility);
+  if(filter&&JSON.stringify(map.getFilter(id))!==JSON.stringify(filter))map.setFilter(id,filter);
+ }
+ const railwayUi=Object.freeze({
+  ms:{details:'Butiran rel',gap:'Rujukan OSM mengikut jenis rel. Liputan mungkin tidak lengkap; jajaran rasmi belum disahkan.',close:'Tutup',source:'Sumber dan bukti',location:'Penanda sumber · lokasi operasi belum disahkan',gtfs:'Hentian GTFS KTMB · rujukan lokasi'},
+  en:{details:'Railway details',gap:'OSM context by railway type. Coverage may be incomplete; official alignment remains unverified.',close:'Close',source:'Sources and evidence',location:'Source marker · operating location unverified',gtfs:'KTMB GTFS stop · location reference'},
+  zh:{details:'铁路详情',gap:'按轨道类型显示 OSM 参考。覆盖可能不完整，官方线路尚未核实。',close:'关闭',source:'来源与证据',location:'来源标记 · 运营位置尚未核实',gtfs:'KTMB GTFS 站点 · 位置参考'},
+  th:{details:'รายละเอียดทางรถไฟ',gap:'ข้อมูล OSM ตามประเภทราง ความครอบคลุมอาจไม่สมบูรณ์ และยังไม่ยืนยันแนวรางทางการ',close:'ปิด',source:'แหล่งข้อมูลและหลักฐาน',location:'จุดอ้างอิง · ยังไม่ยืนยันตำแหน่งเดินรถ',gtfs:'จุดจอด KTMB GTFS · ตำแหน่งอ้างอิง'}
+ });
+ function labelRailwayDetails(button,note,locale,enabled){
+  const ui=railwayUi[locale];
+  button.textContent=ui.details;
+  button.setAttribute('aria-pressed',String(enabled));
+  note.textContent=ui.gap;
+ }
+ function stationName(name){return String(name??'').trim().replace(/\s+/g,' ')}
+ function stationLocationLabel(point,locale){
+  const ui=railwayUi[locale];
+  return point.provenance?.startsWith('OFFICIAL_KTMB_GTFS')?ui.gtfs:ui.location;
  }
  function trackDistance(map,point,geometry){
   const lines=geometry?.type==='LineString'?[geometry.coordinates]:geometry?.type==='MultiLineString'?geometry.coordinates:[];
@@ -238,6 +275,10 @@
   ms:'Segmen rel · rujukan peta asas OSM',en:'Rail segment · OSM basemap reference',
   zh:'铁路区段 · OSM 底图参考',th:'ช่วงราง · ข้อมูลอ้างอิงจากแผนที่ฐาน OSM'
  });
+ function stationRingPaint(color){
+  return {'circle-color':'#fff','circle-radius':iconScale('NETWORK_STN',2),
+   'circle-stroke-color':color,'circle-stroke-width':2};
+ }
  function interchangeRingPaint(color){
   return {'circle-color':'#fff','circle-radius':iconScale('INTERCHANGE',2),
    'circle-stroke-color':color,'circle-stroke-width':2.5};
@@ -264,6 +305,7 @@
  const iconZoomStops=Object.freeze([6,9,13,16]);
  const iconSizes=Object.freeze({
   STN:Object.freeze([8,16,24,34,34]),
+  NETWORK_STN:Object.freeze([6,8,12,16,18]),
   INTERCHANGE:Object.freeze([12,20,28,38,38]),
   FACILITY:Object.freeze([0,0,16,24,26])
  });
@@ -279,6 +321,9 @@
  function stationType2Canvas(pixelSize=68){
   const canvas=document.createElement('canvas');canvas.width=canvas.height=pixelSize;
   const ctx=canvas.getContext('2d');ctx.scale(pixelSize/24,pixelSize/24);
+  ctx.fillStyle='#ffffff';ctx.strokeStyle='#1457a6';ctx.lineWidth=1.4;
+  ctx.beginPath();ctx.arc(12,12,11,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.translate(3,3);ctx.scale(0.75,0.75);
   ctx.fillStyle='#1457a6';ctx.strokeStyle='#ffffff';ctx.lineWidth=1.5;
   ctx.beginPath();ctx.roundRect(3.5,2.5,17,17,4);ctx.fill();ctx.stroke();
   ctx.fillStyle='#ffffff';ctx.fillRect(7,6,10,6);
@@ -292,7 +337,7 @@
   const canvas=stationType2Canvas(pixelSize);
   map.addImage(id,canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height),{pixelRatio:2});
  }
- const api=Object.freeze({routes,sectionDGauges,readAssetId,assetHref,createEcrlContext,publicAssetIdentity,publicStationReferences,publicPassingLoopReferences,isPassingLoopPlacementHeld,stationType2Canvas,installStationType2,iconPixels,iconScale,facilityMinZoom,facilitySearchType,findPublicAssets,loadPublicAssetIdentity,publicReferenceAlignment,loadPublicReferenceAlignment,referenceAlignmentSpec,installReferenceAlignment,referenceAlignmentVisible,railwayContextPaint,installRailwayContext,trackDistance,railwayHit,railwayName,railContextLabels,interchangeRingPaint,localizeRailwayBasemap,physicalRailwayPaint});
+ const api=Object.freeze({routes,sectionDGauges,readAssetId,assetHref,createEcrlContext,publicAssetIdentity,publicStationReferences,publicPassingLoopReferences,isPassingLoopPlacementHeld,stationType2Canvas,installStationType2,iconPixels,iconScale,facilityMinZoom,facilitySearchType,findPublicAssets,loadPublicAssetIdentity,publicReferenceAlignment,loadPublicReferenceAlignment,referenceAlignmentSpec,installReferenceAlignment,referenceAlignmentVisible,railwayContextPaint,installRailwayContext,setRailwayContext,malaysiaRailContextFilter,railwayUi,labelRailwayDetails,stationName,stationLocationLabel,trackDistance,railwayHit,railwayName,railContextLabels,stationRingPaint,interchangeRingPaint,localizeRailwayBasemap,physicalRailwayPaint});
  if(typeof module==='object')module.exports=api;
  if(root)root.MRS10P01MapCore=api;
 })(typeof window==='undefined'?null:window);

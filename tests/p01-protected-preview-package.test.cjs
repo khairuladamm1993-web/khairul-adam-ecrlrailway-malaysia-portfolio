@@ -85,3 +85,19 @@ test('Public ECRL identity is derived from V1 and exposes only existing identity
   assert.doesNotMatch(read(staticRoot,html),/src="[^"]*unified-ecrl\//);
  }
 });
+
+test('Preview serves the MRS10 identity without personal records or source maps',()=>{
+ const entries=fs.readdirSync(staticRoot,{recursive:true,withFileTypes:true}).filter(entry=>entry.isFile());
+ const paths=entries.map(entry=>path.relative(staticRoot,path.join(entry.parentPath,entry.name)));
+ assert.ok(paths.every(file=>!/\.(?:map|pem|key)$/i.test(file)&&!/(?:^|[\\/])\.env(?:[.]|$)/i.test(file)));
+ assert.ok(paths.every(file=>!/(?:^|[\\/])(?:r57[.\-_]|owner-profile[.\-_])/i.test(file)));
+ for(const file of paths.filter(file=>/\.(?:html|js|mjs|json|jsonld|geojson|css|md|xml|svg|txt)$/i.test(file))){
+  const body=read(staticRoot,file);
+  assert.doesNotMatch(body,/khairul\s+adam|阿当93|"@type"\s*:\s*"Person"|^\s*(?:\/\/|\/\*)[#@]\s*sourceMappingURL\s*=/im,file);
+  assert.doesNotMatch(body,/\b[\w.%+-]+@(?:gmail|icloud|yahoo|outlook|hotmail)\.[a-z]+|-----BEGIN [A-Z ]*PRIVATE KEY-----/i,file);
+ }
+ assert.equal(read(staticRoot,'robots.txt'),'User-agent: *\nDisallow: /\n');
+ assert.ok(!fs.existsSync(path.join(staticRoot,'sitemap.xml')));
+ assert.match(read(staticRoot,'portfolio.html'),/href="mailto:contact@mrs10\.com"/);
+ assert.doesNotMatch(read(staticRoot,'index.html'),/rel="canonical"|property="og:url"|"sameAs"/);
+});

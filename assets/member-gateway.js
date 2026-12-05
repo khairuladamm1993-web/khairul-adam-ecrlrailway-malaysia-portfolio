@@ -16,7 +16,7 @@
  function pendingAccess(){return A.status==='verifying-email'||['initializing','exchanging-code','restoring-session','validating-user','role-pending'].includes(A.status);}
  function renderStatus(){
   const el=document.querySelector('#gateway-status');if(!el)return;
-  if(A.canReadMemberContent)el.innerHTML='<span class="access-label">'+escape(statusText())+'</span><button class="member-entry" data-member title="'+escape(A.canAdmin?'Open Owner/Admin controls':'Open Member controls')+'">'+escape(A.email||'MEMBER SESSION')+'</button>';
+  if(A.canReadMemberContent)el.innerHTML='<span class="access-label">'+escape(statusText())+'</span><button class="member-entry" data-member title="'+escape(A.canAdmin?'Open Owner/Admin controls':'Open Member controls')+'">'+escape(A.canAdmin?'ADMIN SESSION':'MEMBER SESSION')+'</button>';
   else if(pendingAccess())el.innerHTML='<span class="access-label">Session</span><button class="member-entry" type="button" disabled>CHECKING VERIFIED SESSION…</button>';
   else {
    const callbackError=['email-proof-rejected','email-mismatch','invalid-email-proof','callback-origin-mismatch','storage-unavailable','pkce-exchange-failed','verification-failed','session-restore-failed','session-expired','role-error','role-denied','profile-error','get-user-failed','auth-network-error','auth-client-unavailable','client-error'].includes(A.status);
@@ -28,7 +28,7 @@
   const controls='<div class="quiz-languages">'+['ms','en','zh'].map(l=>'<button data-auth-lang="'+l+'" aria-pressed="'+(R.language===l)+'">'+({ms:'BM',en:'EN',zh:'中文'})[l]+'</button>').join('')+(R.language==='zh'?'<button data-auth-pinyin>Pinyin '+(R.pinyin?'ON':'OFF')+'</button>':'')+'<button data-auth-theme>'+escape(window.RailwayTheme.value==='light'?'Dark Mode':'Light Mode')+'</button></div>';
   let inner='';
   if(A.canReadMemberContent){
-   inner='<h2 id="member-dialog-title">'+escape(statusText())+'</h2><p class="access-label">Already signed in · '+escape(A.email||'Verified session')+'</p><p>Your saved Supabase session was restored and your access level was resolved by the backend.</p><div class="member-actions"><button class="secondary" data-refresh-member>REFRESH MEMBER DATA</button>'+(A.canAdmin?'<button class="primary" data-admin-dashboard>OPEN ADMIN CONTROLS</button>':'')+(A.canAdmin?'<a class="secondary" href="owner-command-center.html">PROJECT COMMAND CENTER ↗</a>':'')+'<button class="quiet" data-logout>LOG OUT</button></div><section class="learning-card member-consent"><h3>Member activity analytics</h3><p>Visit Duration and Active Engagement Time are recorded separately. Active time pauses while hidden or after 60 seconds without interaction.</p><button class="secondary" data-consent="'+(!A.activityConsent)+'">'+(A.activityConsent?'DISABLE ACTIVITY CONSENT':'ENABLE ACTIVITY CONSENT')+'</button></section>'+(A.canAdmin?'<section class="learning-card"><h3>Owner / Admin</h3><p>Admin controls are available only because the current authenticated session resolved as admin through account_role().</p><div id="admin-dashboard" hidden></div></section>':'');
+   inner='<h2 id="member-dialog-title">'+escape(statusText())+'</h2><p class="access-label">Already signed in · Verified session</p><p>Your saved Supabase session was restored and your access level was resolved by the backend.</p><div class="member-actions"><button class="secondary" data-refresh-member>REFRESH MEMBER DATA</button>'+(A.canAdmin?'<button class="primary" data-admin-dashboard>OPEN ADMIN CONTROLS</button>':'')+(A.canAdmin?'<a class="secondary" href="owner-command-center.html">PROJECT COMMAND CENTER ↗</a>':'')+'<button class="quiet" data-logout>LOG OUT</button></div><section class="learning-card member-consent"><h3>Member activity analytics</h3><p>Visit Duration and Active Engagement Time are recorded separately. Active time pauses while hidden or after 60 seconds without interaction.</p><button class="secondary" data-consent="'+(!A.activityConsent)+'">'+(A.activityConsent?'DISABLE ACTIVITY CONSENT':'ENABLE ACTIVITY CONSENT')+'</button></section>'+(A.canAdmin?'<section class="learning-card"><h3>Owner / Admin</h3><p>Admin controls are available only because the current authenticated session resolved as admin through account_role().</p><div id="admin-dashboard" hidden></div></section>':'');
   }else if(pendingAccess()){
    inner='<h2 id="member-dialog-title">Checking verified session</h2><p class="access-label">Session and role validation</p><p>Please wait while the verified Supabase session and backend access role are resolved. A new verification email is not required unless this session is definitively unavailable.</p>';
   }else if(A.status==='verification-sent'||authProofOpen){
@@ -126,7 +126,7 @@
    '</article>';
  }
  function renderAdminDashboard(summary,data){
-  const host=dialog.querySelector('#admin-dashboard');if(!host)return;
+  const host=dialog.querySelector('#admin-dashboard');if(!host||!A.canAdmin||A.status!=='authenticated')return;
   const members=data.members||[],audit=(data.audit||[]).slice(0,8),snapshots=(data.snapshots||[]).slice(0,3);
   host.hidden=false;
   host.innerHTML='<div class="learning-grid admin-grid">'+adminDiagnostic()+
@@ -136,6 +136,19 @@
    '<article class="learning-card"><h3>Security / activity log</h3><pre class="admin-summary">'+escape(JSON.stringify(audit,null,2))+'</pre></article>'+
   '</div><section class="content-row"><h3>Member access controls</h3><div class="learning-grid">'+members.map(m=>'<article class="learning-card"><p><strong>'+escape(m.email)+'</strong></p><p>'+escape(m.role)+' · '+(m.enabled?'Enabled':'Disabled')+'</p><button class="secondary" data-admin-member="'+escape(m.user_id)+'" data-admin-enable="'+(!m.enabled)+'">'+(m.enabled?'DISABLE':'ENABLE')+'</button></article>').join('')+'</div></section>'+
   '<section class="content-row"><h3>Content control</h3><form id="admin-content-form" class="admin-content-form"><label>ID<input name="id" required></label><label>Kind<input name="kind" required></label><label>Evidence<input name="evidence" required></label><label>Title EN<input name="title_en" required></label><label>Title BM<input name="title_ms" required></label><label>Title 中文<input name="title_zh" required></label><label>Body EN<textarea name="body_en"></textarea></label><label>Body BM<textarea name="body_ms"></textarea></label><label>Body 中文<textarea name="body_zh"></textarea></label><label><input name="approved" type="checkbox"> Approved</label><button class="primary" type="submit">SAVE CONTENT</button></form><p id="admin-content-status" role="status"></p></section>';
+ }
+ async function refreshAdminDashboard(change){
+  const host=dialog.querySelector('#admin-dashboard');
+  const active=()=>host?.isConnected&&A.canAdmin&&A.status==='authenticated';
+  if(!active())return;
+  host.hidden=false;
+  host.textContent='Loading admin data…';
+  try{
+   if(change)await A.adminSetMemberEnabled(change.dataset.adminMember,change.dataset.adminEnable==='true');
+   if(!active())return;
+   const [summary,data]=await Promise.all([A.adminSummary(),A.fetchAdminData()]);
+   if(active())renderAdminDashboard(summary,data);
+  }catch(error){if(active())host.textContent=error.message||String(error);}
  }
  async function stopTracker(flushFirst=true){
   if(!tracker)return;
@@ -174,8 +187,8 @@
   const consent=e.target.closest('[data-consent]');if(consent){await A.setActivityConsent(consent.dataset.consent==='true');await loadBundle();renderAuth();return;}
   const save=e.target.closest('[data-save-resource]');if(save){await A.saveProgress(save.dataset.saveResource,1,true);await loadBundle();return;}
   const fileBtn=e.target.closest('[data-member-file]');if(fileBtn){const f=bundle?.files.find(x=>x.id===fileBtn.dataset.memberFile);if(f){const url=await A.signedFileUrl(f);if(url)window.open(url,'_blank','noopener,noreferrer');}return;}
-  if(e.target.closest('[data-admin-dashboard]')){const host=dialog.querySelector('#admin-dashboard');host.hidden=false;host.textContent='Loading admin data…';try{const [summary,data]=await Promise.all([A.adminSummary(),A.fetchAdminData()]);renderAdminDashboard(summary,data);}catch(error){host.textContent=error.message||String(error);}return;}
-  const memberToggle=e.target.closest('[data-admin-member]');if(memberToggle){try{await A.adminSetMemberEnabled(memberToggle.dataset.adminMember,memberToggle.dataset.adminEnable==='true');const [summary,data]=await Promise.all([A.adminSummary(),A.fetchAdminData()]);renderAdminDashboard(summary,data);}catch(error){const host=dialog.querySelector('#admin-dashboard');host.textContent=error.message||String(error);}return;}
+  if(e.target.closest('[data-admin-dashboard]')){await refreshAdminDashboard();return;}
+  const memberToggle=e.target.closest('[data-admin-member]');if(memberToggle){await refreshAdminDashboard(memberToggle);return;}
   const al=e.target.closest('[data-auth-lang]');if(al){document.querySelector('[data-lang="'+al.dataset.authLang+'"]')?.click();renderAuth();return;}
   if(e.target.closest('[data-auth-pinyin]')){document.querySelector('.language-dock .pinyin-toggle')?.click();renderAuth();return;}
   if(e.target.closest('[data-auth-theme]')){window.RailwayTheme.toggle();renderAuth();return;}
@@ -187,7 +200,7 @@
  authSubmitting=true;authInputError='';try{await A.verifyEmailProof(authEmail,proof)}catch(error){authInputError=error.message;}
  finally{proof=null;authSubmitting=false;renderAuth();}return;
  }if(e.target.id==='member-auth-form'){e.preventDefault();if(authSubmitting||A.status==='sending'||A.status==='rate-limited')return;const data=new FormData(e.target);authEmail=String(data.get('email')||'').trim().toLowerCase();authInputError='';const email=authEmail;authSubmitting=true;renderAuth();try{await A.sendMagicLink(email);}catch{}finally{authSubmitting=false;renderAuth();}return;}if(e.target.id==='admin-content-form'){e.preventDefault();const f=new FormData(e.target),status=dialog.querySelector('#admin-content-status');status.textContent='Saving…';try{await A.adminSaveContent({id:f.get('id'),kind:f.get('kind'),evidence:f.get('evidence'),approved:f.get('approved')==='on',title:{en:f.get('title_en'),ms:f.get('title_ms'),zh:f.get('title_zh')},body:{en:f.get('body_en'),ms:f.get('body_ms'),zh:f.get('body_zh')}});status.textContent='Saved through admin_save_content().';}catch(error){status.textContent=error.message||String(error);}return;}});
- window.addEventListener('railway-access-change',()=>{renderStatus();renderAuth();if(A.canReadMemberContent)loadBundle();else{bundleRevision++;bundle=null;quiz=null;selected.clear();startOrStopTracker();}});
+ window.addEventListener('railway-access-change',()=>{if(A.canReadMemberContent){authEmail='';authProofOpen=false;}renderStatus();renderAuth();if(A.canReadMemberContent)loadBundle();else{bundleRevision++;bundle=null;quiz=null;selected.clear();startOrStopTracker();}});
  document.querySelector('#categories')?.addEventListener('click',()=>setTimeout(enhance,0));
  R.onLanguage(()=>setTimeout(()=>{enhance();if(dialog.open)quiz?renderQuiz():renderAuth();},0));
  renderStatus();if(A.canReadMemberContent)loadBundle();

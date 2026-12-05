@@ -687,7 +687,7 @@ async function checkMemberReferenceParity(page,engine,device){
  const layer='mrs10-v8-ecrl-reference-alignment';
  const publicPaint=await page.evaluate(()=>window.ecrlTestMap.getPaintProperty('mrs10-v7-ecrl-reference-alignment','line-width'));
  const publicRadius=await page.evaluate(()=>window.ecrlTestMap.getPaintProperty('mrs10-v7-mrt-kajang','circle-radius'));
- assert.deepEqual(publicRadius,['interpolate',['linear'],['zoom'],3,2,7,4,11,8.5,14,11]);
+ assert.deepEqual(publicRadius,sizeSpec([6,8,12,16,18],2));
  assert.equal((await page.goto(base+'/unified-map-v8.html')).status(),200);
  await page.waitForFunction(id=>!!window.ecrlTestMap?.getLayer(id)&&window.ecrlTestMap.isStyleLoaded(),layer,{timeout:45000});
  const spec=await page.evaluate(async id=>{
@@ -702,7 +702,7 @@ async function checkMemberReferenceParity(page,engine,device){
  const badge=page.locator('.p01-v8-map-badge');await badge.waitFor({state:'visible'});assert.equal(await badge.innerText(),'MR-S10');
  const badgeBox=await badge.boundingBox(),mapBox=await page.locator('.mapbox').boundingBox();
  assert.ok(badgeBox.x>=mapBox.x&&badgeBox.x+badgeBox.width<=mapBox.x+mapBox.width&&badgeBox.y+badgeBox.height<=mapBox.y+mapBox.height);
- assert.deepEqual(await page.evaluate(()=>window.ecrlTestMap.getLayoutProperty('mrs10-v8-mrt-kajang-ring','icon-size')),['interpolate',['linear'],['zoom'],3,0.18,7,0.30,8,0.42,13,0.6]);
+ assert.deepEqual(await page.evaluate(()=>window.ecrlTestMap.getPaintProperty('mrs10-v8-mrt-kajang-ring','circle-radius')),publicRadius);
  await page.locator('#filters').getByRole('button',{name:'KTM',exact:true}).click();
  assert.equal(await page.evaluate(id=>window.ecrlTestMap.getLayoutProperty(id,'visibility'),layer),'none');
  await page.locator('#filters').getByRole('button',{name:'ECRL',exact:true}).click();

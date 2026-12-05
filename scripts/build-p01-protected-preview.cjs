@@ -30,6 +30,8 @@ delete env.VERCEL_DEPLOYMENT_ID;
 delete env.VERCEL_URL;
 execFileSync(process.execPath,[path.join(root,'scripts','build-p01-map-candidate.cjs'),staticRoot],{cwd:root,env,stdio:'inherit'});
 fs.unlinkSync(path.join(staticRoot,'data','owner-project-registry.json'));
+fs.rmSync(path.join(staticRoot,'sitemap.xml'),{force:true});
+fs.writeFileSync(path.join(staticRoot,'robots.txt'),'User-agent: *\nDisallow: /\n');
 
 fs.writeFileSync(path.join(out,'vercel.json'),policy);
 fs.writeFileSync(path.join(output,'config.json'),JSON.stringify({version:3,routes:[...routes,{handle:'filesystem'}]},null,2)+'\n');

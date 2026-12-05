@@ -23,7 +23,7 @@ jobs:
     permissions:
       contents: read
     env:
-      P01_PRODUCT_SHA: aa571c03c41c23e966901997ab98472836bbcded
+      P01_PRODUCT_SHA: 8da7ef8628025da6a59885aa340fa00d4d83a2a2
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:

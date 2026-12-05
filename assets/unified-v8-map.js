@@ -78,7 +78,7 @@ Object.assign(completeCopy['ms'],{"title": "OpenMR-S10 · Peta Rel Bersepadu", "
 Object.assign(completeCopy['en'],{"title": "OpenMR-S10 · Unified Railway Map", "desc": "MRS10: Malaysia · Singapore · Thailand including ECRL. China remains a separate phase. Sourced tracks and data gaps are distinct.", "all": "MRS10"});
 Object.assign(completeCopy['zh'],{"title": "OpenMR-S10 · 综合铁路地图", "desc": "MRS10：马来西亚、新加坡、泰国与 ECRL。中国为独立阶段。来源轨道与数据缺口分别标注。", "all": "MRS10"});
 Object.assign(completeCopy['th'],{"title": "OpenMR-S10 · แผนที่รถไฟรวม", "desc": "MRS10: มาเลเซีย สิงคโปร์ ไทย และ ECRL จีนเป็นระยะถัดไป แยกรางจากแหล่งข้อมูลและข้อมูลที่ขาด", "all": "MRS10"});
-const state={locale:'ms',category:'MRS10',selected:'mrt-kajang',theme:'light',map:null,mapReady:false,zoomDone:false,
+const state={locale:'ms',category:'MRS10',selected:'mrt-kajang',railDetails:true,theme:'light',map:null,mapReady:false,zoomDone:false,
  results:new Map(),points:new Map(),pending:0,networkError:false,popup:null,manifest:[]};
 // V8.1 owns temporary focus only; underlying registries and controls remain intact.
 let pendingRestore=null;
@@ -312,6 +312,7 @@ function labelFullscreen(){
  button.title=label;
 }
 function applyLanguage(){
+ mapCore.labelRailwayDetails($('railway-details-toggle'),$('railway-details-note'),state.locale,state.railDetails);
  Object.assign(i18n[state.locale],completeCopy[state.locale]);
  document.documentElement.lang=state.locale==='zh'?'zh-Hans':state.locale;
  applyBasemapLanguage();
@@ -333,7 +334,7 @@ function applyBasemapLanguage(){
 }
 function syncRailwayBasemap(){
  const map=state.map;
- if(mapCore.installRailwayContext(map,railwayContextLayer,state.theme,{urban:true}))setReferenceVisibility(focus.current.mode);
+ if(mapCore.installRailwayContext(map,railwayContextLayer,state.theme))setReferenceVisibility(focus.current.mode);
  applyBasemapLanguage();
 }
 const srcId=id=>'mrs10-v8-source-'+id;
@@ -386,7 +387,7 @@ function applyVisibility(){
  }
  applyGeometryVisibility();ecrl?.setVisibility(state.map,state.category);setReferenceVisibility('NORMAL');ownerCalibration?.visibility();syncReferenceMarkers();
 }
-function compactSourceDetails(host){const details=el('details','openmr-source-details'),summary=el('summary',null,'Source details · Provenance');details.append(summary);const children=[...host.children];for(const child of children.slice(3))if(!child.classList.contains('shared-services'))details.append(child);host.append(details);}
+function compactSourceDetails(host){const details=el('details','openmr-source-details'),summary=el('summary',null,mapCore.railwayUi[state.locale].source);details.append(summary);const children=[...host.children];for(const child of children.slice(3))if(!child.classList.contains('shared-services'))details.append(child);host.append(details);}
 function showPopup(point){
  if(!state.map)return;cameraIntent++;pendingRouteFocus=null;state.zoomDone=true;
  const relationship=relationsFor(point);
@@ -395,10 +396,8 @@ function showPopup(point){
  const route=state.manifest.find(r=>r.id===point.routeId);
  const container=el('div');
  container.append(el('h3',null,tr(relationship.isInterchange?'interchangeIntelligence':'stationIntelligence')));
- container.append(el('strong',null,point.name),el('p','openmr-route-identity',route.label+(point.code?' · '+point.code:'')+' · '+openmr.statusLabel(openmr.operation(route),state.locale)),
-  el('p',null,point.provenance?.startsWith('OFFICIAL_KTMB_GTFS')?
-  'KTMB GTFS rasmi · koordinat hentian, bukan geometri trek':point.provenance?.startsWith('SECONDARY_ARCGIS_KTM')?
-  'GIS awam sekunder · titik stesen, bukan pengukuran operasi':point.provenance||tr('source')));
+ container.append(el('strong',null,mapCore.stationName(point.name)),el('p','openmr-route-identity',route.label+(point.code?' · '+point.code:'')+' · '+openmr.statusLabel(openmr.operation(route),state.locale)),
+  el('p',null,usesMalaysiaRings(route)?mapCore.stationLocationLabel(point,state.locale):point.provenance||tr('source')));
  container.style.borderLeft='4px solid '+route.color;
  if(route.decoder?.startsWith('KTM_'))appendSource(container,point.sourceUrl||route.source);
  if(route.decoder==='COMPLETE_SOURCE'){appendSource(container,point.sourceUrl||route.source);container.append(el('p',null,(point.gisDecision||point.status||'SOURCE_REFERENCE')+' · '+route.geometryStatus));for(const link of completeSources.thailand.links.filter(l=>l.from===point.id||l.to===point.id)){container.append(el('p',null,link.type+' · '+link.status+' · '+link.note));for(const url of link.sourceUrls||[])appendSource(container,url);}}
@@ -551,22 +550,7 @@ function startMap(){
    if(!point){if(!showTrackAt(e)&&!showReferenceAlignmentAt(e))showRailwayContextAt(e);return;}
    showPopup(point);
   };
-  let touchTap=null;
-  state.map.on('click',e=>{
-   if(touchTap&&Date.now()-touchTap.time<650&&Math.hypot(e.point.x-touchTap.x,e.point.y-touchTap.y)<16)return;
-   selectMapPoint(e);
-  });
-  // A short single-pointer tap is distinct from drag/pinch. Native MapLibre
-  // click can be suppressed by touch gesture arbitration on Chromium Android.
-  const canvas=state.map.getCanvas(),tracker=window.MRS10V81Focus.tapTracker();
-  canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='touch')tracker.down(e)});
-  canvas.addEventListener('pointermove',e=>{if(e.pointerType==='touch')tracker.move(e)});
-  canvas.addEventListener('pointercancel',e=>tracker.cancel(e));
-  canvas.addEventListener('pointerup',e=>{
-   if(e.pointerType!=='touch'||!tracker.up(e))return;
-   const rect=canvas.getBoundingClientRect(),point={x:e.clientX-rect.left,y:e.clientY-rect.top};
-   touchTap={...point,time:Date.now()};selectMapPoint({point,lngLat:state.map.unproject([point.x,point.y])});
-  });
+  window.MRS10V81Focus.bindMapTap(state.map,selectMapPoint);
  }catch(e){state.networkError=true;showStatus()}
 }
 function styleURL(){return 'https://tiles.openfreemap.org/styles/'+(state.theme==='dark'?'dark':'positron')}
@@ -621,6 +605,12 @@ async function init(){
  $('search-results').addEventListener('keydown',handleSearchKeys);
  $('search-results').addEventListener('click',event=>{
   if(event.detail===0&&event.target.closest('button'))$('search').focus({preventScroll:true});
+ });
+ $('railway-details-toggle').addEventListener('click',()=>{
+  state.railDetails=!state.railDetails;
+  mapCore.labelRailwayDetails($('railway-details-toggle'),$('railway-details-note'),state.locale,state.railDetails);
+  if(!state.railDetails&&state.popup?.getElement()?.querySelector('[data-rail-context]'))closeFocus();
+  setReferenceVisibility(focus.current.mode);
  });
  $('reset').addEventListener('click',reset);
  const fullscreenBox=document.querySelector('.mapbox'),fullscreenButton=$('map-fullscreen');let nativeFullscreen=false,fullscreenBusy=false;
@@ -766,11 +756,7 @@ function geometryStatus(){
 }
 function setReferenceVisibility(mode){
  const map=state.map;
- if(map?.getLayer(railwayContextLayer)){
-  const visible=['NORMAL','INFRASTRUCTURE_FOCUS'].includes(mode)&&['ECRL','MRS10','All','Malaysia'].includes(state.category);
-  const value=visible?'visible':'none';
-  if(map.getLayoutProperty(railwayContextLayer,'visibility')!==value)map.setLayoutProperty(railwayContextLayer,'visibility',value);
- }
+ mapCore.setRailwayContext(map,railwayContextLayer,state.category,state.railDetails&&['NORMAL','INFRASTRUCTURE_FOCUS'].includes(mode));
  if(!map?.getLayer(ecrlReferenceLine))return;
  const enabled=Object.values(ecrl?.flags??{}).some(Boolean);
  const visibility=mapCore.referenceAlignmentVisible(state.category,mode,enabled)?'visible':'none';
@@ -833,21 +819,32 @@ function registerSharedPalette(routeIds){
  }
  return key;
 }
+function usesMalaysiaRings(route){
+ return route.country==='MY'||(!route.country&&!['Singapore','Thailand','China'].includes(route.category));
+}
 function installInnerDots(){for(const r of state.manifest){
- for(const kind of ['solid','pending','future']){const name=r.id+'-'+kind;if(!state.map.hasImage(name)){
+ const malaysia=usesMalaysiaRings(r);
+ if(!malaysia)for(const kind of ['solid','pending','future']){const name=r.id+'-'+kind;if(!state.map.hasImage(name)){
   const c=document.createElement('canvas');c.width=c.height=40;const ctx=c.getContext('2d');ctx.strokeStyle=r.color;ctx.lineWidth=3;ctx.fillStyle=kind==='future'?'#fff3c4':'white';if(kind!=='solid')ctx.setLineDash([5,4]);ctx.beginPath();ctx.arc(20,20,14,0,Math.PI*2);ctx.fill();ctx.stroke();state.map.addImage(name,ctx.getImageData(0,0,40,40));
  }}
  const source=srcId(r.id),ring=layerId(r.id)+'-ring',outer=layerId(r.id)+'-interchange';
  const interchange=['==',['get','interchange'],true];
  const hasPalette=['has','sharedPalette'];
- if(!state.map.getLayer(ring))state.map.addLayer({id:ring,type:'symbol',source,filter:['!',interchange],
-  layout:{'icon-image':['case',['get','future'],r.id+'-future',['get','pending'],r.id+'-pending',r.id+'-solid'],'icon-size':['interpolate',['linear'],['zoom'],3,0.18,7,0.30,8,0.42,13,0.6],'icon-allow-overlap':true,'icon-ignore-placement':true}});
+ if(!state.map.getLayer(ring)){
+  const base={id:ring,source,filter:['!',interchange]};
+  const variant=malaysia?{type:'circle',paint:{...mapCore.stationRingPaint(r.color),
+   'circle-color':['case',['get','future'],'#fff3c4','#ffffff'],
+   'circle-stroke-opacity':['case',['get','pending'],0.65,1]}}:{type:'symbol',
+   layout:{'icon-image':['case',['get','future'],r.id+'-future',['get','pending'],r.id+'-pending',r.id+'-solid'],
+    'icon-size':['interpolate',['linear'],['zoom'],3,0.18,7,0.30,8,0.42,13,0.6],'icon-allow-overlap':true,'icon-ignore-placement':true}};
+  state.map.addLayer({...base,...variant});
+ }
  if(!state.map.getLayer(outer))state.map.addLayer({id:outer,type:'circle',source,filter:['all',interchange,['!',hasPalette]],
   paint:mapCore.interchangeRingPaint(r.color)});
  const shared=outer+'-shared';
  if(!state.map.getLayer(shared))state.map.addLayer({id:shared,type:'symbol',source,filter:['all',interchange,hasPalette],
   layout:{'icon-image':['get','sharedPalette'],'icon-size':mapCore.iconScale('INTERCHANGE',64),'icon-allow-overlap':true,'icon-ignore-placement':true}});
- const id=layerId(r.id)+'-inner';if(!state.map.getLayer(id))state.map.addLayer({id,type:'circle',source:srcId(r.id),paint:{'circle-color':r.color,'circle-radius':['interpolate',['linear'],['zoom'],3,0.8,8,1.5,13,2],'circle-opacity':r.operationalStatus&&r.operationalStatus!=='OPERATIONAL'?0.45:1}})}}
+ const id=layerId(r.id)+'-inner';if(!state.map.getLayer(id))state.map.addLayer({id,type:'circle',source:srcId(r.id),paint:{'circle-color':r.color,'circle-radius':['interpolate',['linear'],['zoom'],3,0.8,8,1.5,13,2],'circle-opacity':malaysia?0:r.operationalStatus&&r.operationalStatus!=='OPERATIONAL'?0.45:1}})}}
 function showRailwayContextAt(e){
  const hit=mapCore.railwayHit(state.map,e.point,railwayContextLayer);
  if(!hit)return;

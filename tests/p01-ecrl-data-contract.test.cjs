@@ -314,3 +314,20 @@ test('Railway hit selects the closest rendered geometry and respects layer visib
  assert.equal(core.railwayName({ref:'A'},'en'),'A');
  assert.deepEqual(core.interchangeRingPaint('#123456')['circle-radius'],core.iconScale('INTERCHANGE',2));
 });
+
+test('Malaysia railway style keeps station, interchange and unsupported geometry separate',()=>{
+ const core=require('../assets/p01-map-core.js');
+ const {malaysiaRailContextFilter,stationRingPaint,interchangeRingPaint,railwayUi}=core;
+ const modes=category=>malaysiaRailContextFilter(category)?.slice(1).flatMap(([, ,selector])=>selector[2][1]);
+ assert.deepEqual(modes('ECRL'),['rail','narrow_gauge']);
+ assert.deepEqual(modes('Monorail'),['monorail']);
+ assert.ok(modes('Malaysia').includes('subway'));
+ assert.equal(modes('Sarawak ART'),undefined);
+ assert.equal(modes('Singapore'),undefined);
+ assert.deepEqual(stationRingPaint('#123456')['circle-radius'],['step',['zoom'],3,6,4,9,6,13,8,16,9]);
+ assert.notDeepEqual(interchangeRingPaint('#123456')['circle-radius'],stationRingPaint('#123456')['circle-radius']);
+ for(const locale of ['ms','en','zh','th']){
+  assert.match(railwayUi[locale].gap,/OSM/);
+  assert.equal(core.stationLocationLabel({provenance:'OFFICIAL_KTMB_GTFS'},locale),railwayUi[locale].gtfs);
+ }
+});

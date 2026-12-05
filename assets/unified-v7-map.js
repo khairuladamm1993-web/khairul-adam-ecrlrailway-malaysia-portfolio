@@ -2,6 +2,7 @@
    No route alignment is inferred from stop order. */
 import maplibregl from './p01-maplibre.js';
 const $=id=>document.getElementById(id);
+const mapCore=window.MRS10P01MapCore;
 const core=window.MRS10UnifiedV4Registry, kl=window.MRS10KLRegistry,
  ampang=window.MRS10AmpangR219, ampangGIS=window.MRS10AmpangGISR219,
  integration=window.MRS10UnifiedV6Adapter,ktm=window.MRS10UnifiedV7KTM;
@@ -113,7 +114,7 @@ const dLabels={
 const ecrlType2='mrs10-ecrl-station-type-2';
 let linkedAssetId=window.MRS10P01MapCore.readAssetId(location.search);
 const catalogueLabels={ms:'Buka dalam katalog aset',en:'Open in asset catalogue',zh:'在资产目录中打开',th:'เปิดในรายการทรัพย์สิน'};
-const state={locale:'ms',category:'ECRL',selected:'mrt-kajang',railFocus:false,theme:'light',map:null,mapReady:false,zoomDone:false,
+const state={locale:'ms',category:'ECRL',selected:'mrt-kajang',railFocus:false,railDetails:true,theme:'light',map:null,mapReady:false,zoomDone:false,
  ecrlPublic:[],ecrlStations:[],ecrlLoops:[],assetIdentityStatus:'loading',referenceAlignment:null,alignmentSnapshot:null,alignmentStructures:new Map(),alignmentBranches:new Map(),referenceAlignmentStatus:'loading',activeReference:null,referenceOpener:null,basemapLabelOpacity:new Map(),results:new Map(),points:new Map(),pending:0,networkError:false,popup:null,manifest:[]};
 function tr(k){return i18n[state.locale][k]}
 function say(message){$('qa-note').textContent=message}
@@ -420,8 +421,16 @@ function bindFullscreen(){
   button.focus({preventScroll:true});
  });
 }
+let labelLocale=null;
+function applyBasemapLanguage(){
+ if(labelLocale===state.locale||!state.map?.isStyleLoaded())return;
+ mapCore.localizeRailwayBasemap(state.map,state.locale);
+ labelLocale=state.locale;
+}
 function applyLanguage(){
- document.documentElement.lang=state.locale;
+ document.documentElement.lang=state.locale==='zh'?'zh-Hans':state.locale;
+ mapCore.labelRailwayDetails($('railway-details-toggle'),$('railway-details-note'),state.locale,state.railDetails);
+ applyBasemapLanguage();
  $('title').textContent=tr('title');$('description').textContent=tr('desc');
  $('lineup-title').textContent=tr('lineup');$('search').placeholder=tr('search');
  $('reset').textContent=tr('reset');$('language').textContent=state.locale==='ms'?'BM':state.locale==='en'?'EN':state.locale==='zh'?'中文':'ไทย';
@@ -480,16 +489,7 @@ function updateMapLayer(){
    else map.getSource(source).setData(data);
    const interchange=['==',['get','interchange'],true];
    if(!map.getLayer(lid))map.addLayer({id:lid,type:'circle',source,filter:['!',interchange],
-    paint:{
-     'circle-color':r.color,
-     'circle-radius':r.id==='erl-klia-ekspres'?
-       ['interpolate',['linear'],['zoom'],3,3.5,7,7,11,13,14,16]:
-       r.id==='erl-klia-transit'?['interpolate',['linear'],['zoom'],3,2,7,3.6,11,7,14,9.5]:
-       ['interpolate',['linear'],['zoom'],3,2,7,4,11,8.5,14,11],
-     'circle-stroke-color':'#fff',
-     'circle-stroke-width':2,
-     'circle-opacity':1
-    }});
+    paint:mapCore.stationRingPaint(r.color)});
    const transferLayer=interchangeId(r.id);
    if(!map.getLayer(transferLayer))map.addLayer({id:transferLayer,type:'circle',source,filter:interchange,
     paint:window.MRS10P01MapCore.interchangeRingPaint(r.color)});
@@ -529,7 +529,7 @@ function applyVisibility(){
    const visibility=state.category==='All'||state.category===r.category?'visible':'none';
    if(map.getLayoutProperty(id,'visibility')!==visibility)map.setLayoutProperty(id,'visibility',visibility);
    const opacity=focusedId&&!focused?0.65:1;
-   for(const [property,value] of [['circle-opacity',opacity],['circle-stroke-opacity',opacity],['circle-stroke-width',focused?3:2]]){
+   for(const [property,value] of [['circle-opacity',opacity],['circle-stroke-opacity',opacity],['circle-stroke-width',focused?3:id===interchangeId(r.id)?2.5:2]]){
     if(map.getPaintProperty(id,property)!==value)map.setPaintProperty(id,property,value);
    }
   }
@@ -546,11 +546,12 @@ function applyVisibility(){
   for(const id of layers)map.moveLayer(id);
  }
  const ecrlVisible=['ECRL','All'].includes(state.category);
- for(const id of [ecrlMarker,ecrlLabel,ecrlLoopMarker,railContext,ecrlReferenceLine]){
+ for(const id of [ecrlMarker,ecrlLabel,ecrlLoopMarker,ecrlReferenceLine]){
   if(!map.getLayer(id))continue;
-  const visible=ecrlVisible||(id===railContext&&state.category==='KTM');
-  if(map.getLayoutProperty(id,'visibility')!==(visible?'visible':'none'))map.setLayoutProperty(id,'visibility',visible?'visible':'none');
+  const visibility=ecrlVisible?'visible':'none';
+  if(map.getLayoutProperty(id,'visibility')!==visibility)map.setLayoutProperty(id,'visibility',visibility);
  }
+ mapCore.setRailwayContext(map,railContext,state.category,state.railDetails);
  if(ecrlVisible&&layers.some(id=>styleLayers.findIndex(l=>l.id===id)>styleLayers.findIndex(l=>l.id===ecrlMarker))){
   for(const id of [ecrlMarker,ecrlLabel])if(map.getLayer(id))map.moveLayer(id);
  }
@@ -605,9 +606,10 @@ function mountRailwayPopup(host,event){
  const vertical=y>=(clientHeight-2)/2?'bottom':'top';
  const horizontal=x<maxWidth/2?'-left':x>clientWidth-maxWidth/2?'-right':'';
  const popup=new maplibregl.Popup({
-  anchor:vertical+horizontal,className:'p01-v7-alignment-popup',maxWidth:maxWidth+'px',focusAfterOpen:false
+  anchor:vertical+horizontal,className:'p01-v7-alignment-popup',maxWidth:maxWidth+'px',focusAfterOpen:false,closeOnClick:false
  }).setLngLat(event.lngLat).setDOMContent(host).addTo(state.map);
  state.popup=popup;
+ labelPopupClose(popup);
  requestAnimationFrame(()=>{
   if(state.popup!==popup)return;
   const {top,bottom}=popup.getElement().getBoundingClientRect();
@@ -615,15 +617,16 @@ function mountRailwayPopup(host,event){
   else if(bottom>window.innerHeight-8)window.scrollBy(0,Math.ceil(bottom-window.innerHeight+8));
  });
 }
+function labelPopupClose(popup){
+ popup.getElement().querySelector('.maplibregl-popup-close-button')?.setAttribute('aria-label',mapCore.railwayUi[state.locale].close);
+}
 function showPopup(point){
  if(!state.map)return;
  if(state.popup)state.popup.remove();
  const route=state.manifest.find(r=>r.id===point.routeId);
  const container=el('div');
- container.append(el('strong',null,point.name),el('p',null,route.label+(point.code?' · '+point.code:'')),
-  el('p',null,point.provenance?.startsWith('OFFICIAL_KTMB_GTFS')?
-  'KTMB GTFS rasmi · koordinat hentian, bukan geometri trek':point.provenance?.startsWith('SECONDARY_ARCGIS_KTM')?
-  'GIS awam sekunder · titik stesen, bukan pengukuran operasi':tr('source')));
+ container.append(el('strong',null,mapCore.stationName(point.name)),el('p',null,route.label+(point.code?' · '+point.code:'')),
+  el('p',null,mapCore.stationLocationLabel(point,state.locale)));
  const transfers=integration.transfersFor(point,state.manifest,core.interchangeRegistry,core.normalise);
  if(transfers.length){
   const shared=el('div','shared-services');shared.append(el('strong',null,tr('transfer')));
@@ -636,7 +639,8 @@ function showPopup(point){
   }
   container.append(shared);
  }
- state.popup=new maplibregl.Popup({offset:15,maxWidth:'300px'}).setLngLat(point.coordinates).setDOMContent(container).addTo(state.map);
+ state.popup=new maplibregl.Popup({offset:15,maxWidth:'300px',closeOnClick:false}).setLngLat(point.coordinates).setDOMContent(container).addTo(state.map);
+ labelPopupClose(state.popup);
 }
 function fitOnce(){
  if(state.zoomDone||!state.mapReady)return;
@@ -678,9 +682,11 @@ function startMap(){
   state.map.on('movestart',e=>{if(e.originalEvent)state.zoomDone=true});
   state.map.on('style.load',()=>{
    state.basemapLabelOpacity.clear();
+   labelLocale=null;
    state.mapReady=true;state.networkError=false;
    // style.load is earlier than isStyleLoaded() on some MapLibre builds.
    // A second safe layer-install gate runs on load/idle.
+   if(mapCore.installRailwayContext(state.map,railContext,state.theme))applyVisibility();
    updateMapLayer();showStatus();
   });
   state.map.on('load',()=>{
@@ -691,6 +697,8 @@ function startMap(){
     // event after setStyle(). Never gate recovery on stale mapReady=false.
     if(state.map.isStyleLoaded()){
      state.mapReady=true;
+     applyBasemapLanguage();
+     if(mapCore.installRailwayContext(state.map,railContext,state.theme))applyVisibility();
      const missing=state.manifest.some(route=>
       !state.map.getSource(srcId(route.id))||!state.map.getLayer(layerId(route.id)));
      const missingEcrl=(state.ecrlStations.length&&!state.map.getLayer(ecrlMarker))||
@@ -701,7 +709,7 @@ function startMap(){
     showStatus();
    });
    state.map.on('error',()=>{if(!state.mapReady){state.networkError=true;showStatus()}});
-  state.map.on('click',e=>{
+  window.MRS10V81Focus.bindMapTap(state.map,e=>{
    if(!state.mapReady)return;
    const layers=[ecrlLabel,ecrlMarker,ecrlLoopMarker,...state.manifest.flatMap(r=>[layerId(r.id),interchangeId(r.id)])].filter(id=>state.map.getLayer(id));
    const hits=layers.length?state.map.queryRenderedFeatures([[e.point.x-11,e.point.y-11],[e.point.x+11,e.point.y+11]],{layers}):[];
@@ -718,7 +726,11 @@ function startMap(){
    }
    const hit=hits[0];
    const point=hit&&findGeo(hit.properties.routeId,hit.properties.id);
-   if(!point){if(!showAlignmentEvidence(e))showRailwayContextAt(e);return;}
+   if(!point){
+    state.popup?.remove();state.popup=null;
+    if(!showAlignmentEvidence(e))showRailwayContextAt(e);
+    return;
+   }
    closeReferenceContext();
    state.selected=point.routeId;state.railFocus=true;buildRoutes();buildLineup();applyVisibility();showPopup(point);
   });
@@ -810,6 +822,12 @@ function init(){
   if(event.key!=='Escape')return;
   event.preventDefault();
   dismissReference();
+ });
+ $('railway-details-toggle').addEventListener('click',()=>{
+  state.railDetails=!state.railDetails;
+  mapCore.labelRailwayDetails($('railway-details-toggle'),$('railway-details-note'),state.locale,state.railDetails);
+  if(!state.railDetails&&state.popup?.getElement()?.querySelector('[data-rail-context]')){state.popup.remove();state.popup=null}
+  mapCore.setRailwayContext(state.map,railContext,state.category,state.railDetails);
  });
  $('reset').addEventListener('click',reset);
  $('language').addEventListener('click',()=>{state.locale=locales[(locales.indexOf(state.locale)+1)%4];applyLanguage();if(state.popup){state.popup.remove();state.popup=null}});
